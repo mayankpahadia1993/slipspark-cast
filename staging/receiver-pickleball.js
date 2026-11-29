@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 118;
+  const RECEIVER_VERSION = 119;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -631,28 +631,33 @@
     // Chromecast Ultra pays for every frame: a same-phone match drew 23 frames a second all match with the tall plates
     // (28 with the wide pair), 30 with the same pictures in boxes that clip (measured on the owner's Ultra, Nov 14 2026).
     // Only load the alternate photographs if a frame asks for them.
-    const nightPlates = new Map();
-    function nightURL(tall) {
-      return base + (tall ? "NightCourtTall.webp" : "NightCourtWide.webp") + "?v=" + RECEIVER_VERSION;
+    const alternatePlates = new Map();
+    const reducedWeather = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const weatherTime = () => reducedWeather ? 0 : performance.now() / 1000;
+    const courts = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-"];
+    function venueURL(court, tall) {
+      return base + courts[court] + (tall ? "Tall.webp" : "Wide.webp") + "?v=" + RECEIVER_VERSION;
     }
-    function nightSource(tall) {
-      if (!nightPlates.has(tall)) {
+    function venueSource(court, tall) {
+      const key = court + ":" + tall;
+      if (!alternatePlates.has(key)) {
+        if (alternatePlates.size >= 2) alternatePlates.delete(alternatePlates.keys().next().value);
         const image = new Image();
         image.onload = () => { weakKey = ""; stillShown = ""; showStill(); };
-        image.src = nightURL(tall);
-        nightPlates.set(tall, image);
+        image.src = venueURL(court, tall);
+        alternatePlates.set(key, image);
       }
-      const image = nightPlates.get(tall);
+      const image = alternatePlates.get(key);
       return image.complete && image.naturalWidth ? image : null;
     }
     function nightPlateFor(ops, tall) {
-      return ops.some((op) => op.kind === "P" && op.night && !!op.tall === tall) ? nightSource(tall) : null;
+      return ops.some((op) => op.kind === "P" && op.night && !!op.tall === tall) ? venueSource(1, tall) : null;
     }
     function placePlate(op, image, clip) {
       image = image || plateImg;
       if (!op || !image) return;
       const key = [op.x, op.y, op.w, op.h].concat(clip ? [clip.x, clip.y, clip.w, clip.h] : []).map((v) => v.toFixed(1)).join(",");
-      const source = op.night ? nightURL(!!op.tall) : base + (op.tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp") + "?v=" + RECEIVER_VERSION;
+      const source = (op.court || op.night) ? venueURL(op.court || 1, !!op.tall) : base + (op.tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp") + "?v=" + RECEIVER_VERSION;
       if (image.getAttribute("src") !== source) image.src = source;
       if (image.dataset.rect === key) return;
       image.dataset.rect = key;
@@ -719,7 +724,7 @@
     const tallSource = () => canvasTall || tallPlate;
     // What a draw's photographs depend on: their ops and which pictures there are to draw them with.
     function plateKey(plateOps) {
-      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0, op.night ? 1 : 0].join(",")).join(";")
+      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0, op.court || (op.night ? 1 : 0)].join(",")).join(";")
         + "|" + (canvasPlate ? "b" : plate ? "i" : "-") + (canvasTall ? "b" : tallPlate ? "i" : "-") + "|" + canvas.width;
     }
     // Under the photographs, where they don't reach: the page's own background (`.pk-stage`, a split screen's
@@ -757,7 +762,7 @@
       if (dirty) clipTo(dirty, k);
       paintBackground(split);
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
+      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
       ctx.restore();
       weakKey = key; lastDrawn = bounds; stillShown = "";
       return missing;
@@ -784,7 +789,7 @@
       ctx.setTransform(k, 0, 0, k, 0, 0);
       // A photograph still loading is left out (drawOps would fill its place with the court's blue): the page's
       // background shows there, as round a layer still loading on other TVs.
-      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
+      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
       ctx.restore();
       if (!rect) { stillShown = plateKey(ops); weakKey = ""; lastDrawn = null; }
     }
@@ -826,7 +831,7 @@
         if (clear) ctx.clearRect(Math.floor(clear.x * k) - 1, Math.floor(clear.y * k) - 1, Math.ceil(clear.w * k) + 3, Math.ceil(clear.h * k) + 3);
         else ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
+        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
         lastDrawn = union(ops.filter((op) => op.kind !== "P" && op.kind !== "V").map((op) => core.opBounds(op)));
       }
       stats.missing += missing;

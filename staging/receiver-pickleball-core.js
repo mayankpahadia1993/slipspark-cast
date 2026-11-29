@@ -70,7 +70,7 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}) };
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] <= 5 ? { court: op[6] } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
@@ -124,7 +124,7 @@
       if (opShape(x) !== opShape(y)) { out[i] = x; continue; }
       const op = x.slice();
       for (let j = 1; j < x.length; j += 1) {
-        const discrete = (x[0] === "p" && (j === 2 || j === 12)) || (x[0] === "B" && j >= 12);
+        const discrete = (x[0] === "p" && (j === 2 || j === 12)) || (x[0] === "B" && j >= 12) || (x[0] === "P" && j >= 5);
         if (!discrete && typeof x[j] === "number" && typeof y[j] === "number") op[j] = x[j] + (y[j] - x[j]) * u;
       }
       out[i] = op;
@@ -296,10 +296,36 @@
   // `picture(sheet)` answers {image, scale} (scale: the file's pixels per
   // phone sheet pixel) or null; `plate` the court photograph (an image) or
   // null. `withPlate` false leaves the "P" op to a layer under the canvas.
+  function drawWeather(ctx, op, seconds) {
+    if (op.court !== 4 && op.court !== 5) return;
+    const rain = op.court === 4;
+    const fraction = (value) => value - Math.floor(value);
+    const cycle = fraction(seconds / 24);
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let layer = 0; layer < 2; layer += 1) {
+      const count = rain ? 21 : 18;
+      const depth = layer === 0 ? .66 : 1;
+      ctx.lineWidth = Math.max(.5, op.h * (rain ? .0018 : .0035) * (layer === 0 ? .65 : 1));
+      ctx.strokeStyle = "rgba(214,237,255," + (layer === 0 ? .28 : .46) + ")";
+      ctx.beginPath();
+      for (let i = layer * count; i < (layer + 1) * count; i += 1) {
+        const rate = i % 3 + (rain ? 12 : 2);
+        const sway = rain ? 0 : .016 * Math.sin(2 * Math.PI * (3 * cycle + i * .41));
+        const x = op.x + op.w * fraction(i * .6180339887 + cycle + sway);
+        const y = op.y + op.h * fraction(i * .754877666 + rate * cycle);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + depth * op.h * (rain ? .005 : .0004), y + depth * op.h * (rain ? .018 : .0007));
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Returns how many sprites it could not draw (pictures not loaded).
   // `tallPlate`: the tall photograph, for a "P" that names it and the "N" (its
   // net) after it.
-  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas) {
+  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0) {
     let missing = 0;
     let clipped = false;
     const widePlate = plate;
@@ -314,11 +340,12 @@
           clipped = true;
           break;
         case "P":
-          plate = op.tall ? ((op.night && nightTall) || tallPlate || null) : ((op.night && nightWide) || widePlate);
+          plate = (op.court && venueSource && venueSource(op.court, op.tall)) || (op.tall ? ((op.night && nightTall) || tallPlate || null) : ((op.night && nightWide) || widePlate));
           if (withPlate) {
             if (plate) ctx.drawImage(plate, op.x, op.y, op.w, op.h);
             else { ctx.fillStyle = "rgb(26,77,153)"; ctx.fillRect(op.x, op.y, op.w, op.h); }
           }
+          drawWeather(ctx, op, weatherTime);
           break;
         case "S":
           ctx.fillStyle = rgba([0, 0, 0], op.a);

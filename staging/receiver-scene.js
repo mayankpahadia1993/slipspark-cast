@@ -241,6 +241,7 @@
     // Receiver 105: counts every change to which picture a key draws (a picture in, a look chosen, the whites on or
     // off): the live batter's layer (liveLayer) is kept only while it holds.
     let artEpoch = 0;
+    let pictureLoadGeneration = 0;
 
     function addImage(key, source) {
       images.set(key, source);
@@ -394,7 +395,13 @@
     }
 
     function loadPicture(key, url, blob) {
+      const generation = pictureLoadGeneration;
       return decodePicture(key, url, blob).then(({ image, bitmap }) => {
+        // Switching games can release the stadium while this image decodes.
+        if (released || setAside || generation !== pictureLoadGeneration) {
+          if (bitmap && bitmap.close) bitmap.close();
+          return null;
+        }
         if (bitmap) {
           const old = bitmaps.get(key);
           if (old && old.close) old.close();
@@ -468,15 +475,19 @@
       if (!sheet || sheet.failed) return Promise.resolve();
       if (sheet.image) addSprites(sheet);
       if (sheet.promise) return sheet.promise;
+      const generation = pictureLoadGeneration;
       const waiting = sheet.keys.filter((key) => !images.has(key));
       waiting.forEach((key) => loading.add(key));
       // Receiver 77: from the TV's own copy when it has one.
       sheet.promise = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
+        if (released || setAside || generation !== pictureLoadGeneration) {
+          if (bitmap && bitmap.close) bitmap.close();
+          return;
+        }
         // A file that isn't the size the manifest says is out of date.
         if ((image.naturalWidth || image.width) !== sheet.width || (image.naturalHeight || image.height) !== sheet.height) {
           throw new Error("atlas " + sheet.file + " is " + (image.naturalWidth || image.width) + "x" + (image.naturalHeight || image.height));
         }
-        if (released) { if (bitmap && bitmap.close) bitmap.close(); sheet.promise = null; return; }
         sheet.image = image;
         sheet.bitmap = bitmap;
         addSprites(sheet);
@@ -484,6 +495,7 @@
         // Its kit masks with it when the phone's hello named a dyed kit (receiver 73), before his first ball.
         prepareDressingSheet(id);
       }).catch((error) => {
+        if (released || setAside || generation !== pictureLoadGeneration) return;
         // Each of its pictures from its own file, as before the atlases.
         sheet.failed = true;
         waiting.forEach((key) => loading.delete(key));
@@ -3812,6 +3824,7 @@
     function release() {
       if (released) return;
       released = true;
+      pictureLoadGeneration += 1;
       hasHello = false;
       if (window.RallycadeDye) window.RallycadeDye.release();
       on = false;
