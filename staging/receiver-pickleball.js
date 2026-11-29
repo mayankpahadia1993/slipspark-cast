@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 119;
+  const RECEIVER_VERSION = 120;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -634,7 +634,7 @@
     const alternatePlates = new Map();
     const reducedWeather = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const weatherTime = () => reducedWeather ? 0 : performance.now() / 1000;
-    const courts = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-"];
+    const courts = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-", "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
     function venueURL(court, tall) {
       return base + courts[court] + (tall ? "Tall.webp" : "Wide.webp") + "?v=" + RECEIVER_VERSION;
     }

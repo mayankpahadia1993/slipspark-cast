@@ -45,6 +45,9 @@
     { light: [255, 179, 115], body: [238, 116, 36], dark: [158, 51, 10] },
     { light: [234, 255, 131], body: [186, 245, 51], dark: [111, 169, 27] },
     { light: [255, 238, 147], body: [255, 205, 50], dark: [196, 138, 19] },
+    { light: [228, 202, 255], body: [150, 122, 224], dark: [66, 41, 109] },
+    { light: [246, 255, 154], body: [210, 234, 66], dark: [121, 136, 21] },
+    { light: [255, 228, 164], body: [255, 151, 64], dark: [167, 74, 20] },
   ];
   const FLASH = [255, 245, 199];
   // Frames further apart than this are never blended (a pause, a redraw).
@@ -70,13 +73,13 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] <= 5 ? { court: op[6] } : {}) };
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] <= 9 ? { court: op[6] } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
       case "B": return { kind: "B", cx: n(op[1]), cy: n(op[2]), r: n(op[3]), sx: n(op[4]), sy: n(op[5]), sw: n(op[6]), sh: n(op[7]),
         sa: op[8] / 1000, tw: n(op[9]), trail: op.length >= 12 && op[10] !== null ? { x: n(op[10]), y: n(op[11]) } : null,
-        ...(op[12] === 1 ? { orange: true } : (op[12] >= 2 && op[12] <= 4 && Number.isInteger(op[12])) ? { look: op[12] } : {}),
+        ...(op[12] === 1 ? { orange: true } : (op[12] >= 2 && op[12] <= 7 && Number.isInteger(op[12])) ? { look: op[12] } : {}),
         ...(Number.isInteger(op[13]) && op[13] >= 0 && op[13] < BALL_SPRITES.columns * BALL_SPRITES.rows &&
             BALL_SPRITES.ids[op[12]] ? { spriteFrame: op[13] } : {}) };
       case "N": {
@@ -297,8 +300,8 @@
   // phone sheet pixel) or null; `plate` the court photograph (an image) or
   // null. `withPlate` false leaves the "P" op to a layer under the canvas.
   function drawWeather(ctx, op, seconds) {
-    if (op.court !== 4 && op.court !== 5) return;
-    const rain = op.court === 4;
+    if (![4, 5, 8, 9].includes(op.court)) return;
+    const rain = op.court === 4 || op.court === 9, dust = op.court === 8;
     const fraction = (value) => value - Math.floor(value);
     const cycle = fraction(seconds / 24);
     ctx.save();
@@ -307,15 +310,15 @@
       const count = rain ? 21 : 18;
       const depth = layer === 0 ? .66 : 1;
       ctx.lineWidth = Math.max(.5, op.h * (rain ? .0018 : .0035) * (layer === 0 ? .65 : 1));
-      ctx.strokeStyle = "rgba(214,237,255," + (layer === 0 ? .28 : .46) + ")";
+      ctx.strokeStyle = (dust ? "rgba(240,194,122," : "rgba(214,237,255,") + (layer === 0 ? .28 : .46) + ")";
       ctx.beginPath();
       for (let i = layer * count; i < (layer + 1) * count; i += 1) {
         const rate = i % 3 + (rain ? 12 : 2);
         const sway = rain ? 0 : .016 * Math.sin(2 * Math.PI * (3 * cycle + i * .41));
-        const x = op.x + op.w * fraction(i * .6180339887 + cycle + sway);
+        const x = op.x + op.w * fraction(i * .6180339887 + cycle * (dust ? 11 : 1) + sway);
         const y = op.y + op.h * fraction(i * .754877666 + rate * cycle);
         ctx.moveTo(x, y);
-        ctx.lineTo(x + depth * op.h * (rain ? .005 : .0004), y + depth * op.h * (rain ? .018 : .0007));
+        ctx.lineTo(x + depth * op.h * (dust ? .042 : rain ? .005 : .0004), y + depth * op.h * (dust ? .004 : rain ? .018 : .0007));
       }
       ctx.stroke();
     }
@@ -505,6 +508,7 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
+    if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
     if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
     if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
     return text.length > PADDLE_SUFFIX.length && text.endsWith(PADDLE_SUFFIX) ? text.slice(0, -PADDLE_SUFFIX.length) : text;
