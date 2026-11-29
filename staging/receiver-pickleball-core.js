@@ -38,6 +38,14 @@
   // 2 (receiver 78): play with friends: the players' names, sheets in each player's kit, and the split screen.
   const VERSION = 2;
   const BALL = { light: [245, 255, 140], body: [219, 240, 51], dark: [153, 173, 20] };
+  const BALL_SPRITES = { ids: ["optic", "orange", "indoor", "tournament", "silent"], columns: 6, rows: 4, tile: 128 };
+  const BALL_LOOKS = [
+    BALL,
+    { light: [255, 222, 122], body: [255, 152, 43], dark: [186, 74, 13] },
+    { light: [255, 179, 115], body: [238, 116, 36], dark: [158, 51, 10] },
+    { light: [234, 255, 131], body: [186, 245, 51], dark: [111, 169, 27] },
+    { light: [255, 238, 147], body: [255, 205, 50], dark: [196, 138, 19] },
+  ];
   const FLASH = [255, 245, 199];
   // Frames further apart than this are never blended (a pause, a redraw).
   const MAX_BLEND_GAP = 160;
@@ -62,12 +70,15 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1 };
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
       case "B": return { kind: "B", cx: n(op[1]), cy: n(op[2]), r: n(op[3]), sx: n(op[4]), sy: n(op[5]), sw: n(op[6]), sh: n(op[7]),
-        sa: op[8] / 1000, tw: n(op[9]), trail: op.length >= 12 ? { x: n(op[10]), y: n(op[11]) } : null };
+        sa: op[8] / 1000, tw: n(op[9]), trail: op.length >= 12 && op[10] !== null ? { x: n(op[10]), y: n(op[11]) } : null,
+        ...(op[12] === 1 ? { orange: true } : (op[12] >= 2 && op[12] <= 4 && Number.isInteger(op[12])) ? { look: op[12] } : {}),
+        ...(Number.isInteger(op[13]) && op[13] >= 0 && op[13] < BALL_SPRITES.columns * BALL_SPRITES.rows &&
+            BALL_SPRITES.ids[op[12]] ? { spriteFrame: op[13] } : {}) };
       case "N": {
         const band = [];
         for (let i = 6; i + 1 < op.length; i += 2) band.push({ x: n(op[i]), y: n(op[i + 1]) });
@@ -97,7 +108,7 @@
   function opShape(op) {
     if (!Array.isArray(op)) return "";
     if (op[0] === "p") return "p" + op[1] + "/" + op[2] + "/" + op[12];
-    if (op[0] === "B") return "B" + op.length;
+    if (op[0] === "B") return "B" + op.length + "/" + (op[12] ?? 0);
     if (op[0] === "N") return "N" + op.length;
     return op[0];
   }
@@ -113,7 +124,8 @@
       if (opShape(x) !== opShape(y)) { out[i] = x; continue; }
       const op = x.slice();
       for (let j = 1; j < x.length; j += 1) {
-        if (typeof x[j] === "number" && typeof y[j] === "number" && !(x[0] === "p" && (j === 2 || j === 12))) op[j] = x[j] + (y[j] - x[j]) * u;
+        const discrete = (x[0] === "p" && (j === 2 || j === 12)) || (x[0] === "B" && j >= 12);
+        if (!discrete && typeof x[j] === "number" && typeof y[j] === "number") op[j] = x[j] + (y[j] - x[j]) * u;
       }
       out[i] = op;
     }
@@ -287,7 +299,7 @@
   // Returns how many sprites it could not draw (pictures not loaded).
   // `tallPlate`: the tall photograph, for a "P" that names it and the "N" (its
   // net) after it.
-  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate) {
+  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas) {
     let missing = 0;
     let clipped = false;
     const widePlate = plate;
@@ -302,7 +314,7 @@
           clipped = true;
           break;
         case "P":
-          plate = op.tall ? (tallPlate || null) : widePlate;
+          plate = op.tall ? ((op.night && nightTall) || tallPlate || null) : ((op.night && nightWide) || widePlate);
           if (withPlate) {
             if (plate) ctx.drawImage(plate, op.x, op.y, op.w, op.h);
             else { ctx.fillStyle = "rgb(26,77,153)"; ctx.fillRect(op.x, op.y, op.w, op.h); }
@@ -325,17 +337,26 @@
           break;
         }
         case "B": {
+          const palette = BALL_LOOKS[op.orange ? 1 : op.look] ?? BALL;
           ctx.fillStyle = rgba([0, 0, 0], op.sa);
           ellipse(ctx, op.sx, op.sy, op.sw, op.sh); ctx.fill();
           if (op.trail) {
             ctx.save();
-            ctx.strokeStyle = rgba(BALL.body, 0.35); ctx.lineWidth = op.tw; ctx.lineCap = "round";
+            ctx.strokeStyle = rgba(palette.body, 0.35); ctx.lineWidth = op.tw; ctx.lineCap = "round";
             ctx.beginPath(); ctx.moveTo(op.trail.x, op.trail.y); ctx.lineTo(op.cx, op.cy); ctx.stroke();
             ctx.restore();
           }
+          const frame = op.spriteFrame;
+          const atlas = op.r > 0 && frame !== undefined && ballAtlas?.(op.orange ? 1 : op.look ?? 0);
+          if (atlas) {
+            const { tile, columns } = BALL_SPRITES;
+            const x = frame % columns * tile, y = Math.floor(frame / columns) * tile;
+            ctx.drawImage(atlas, x, y, tile, tile, op.cx - op.r, op.cy - op.r, op.r * 2, op.r * 2);
+            break;
+          }
           const gx = op.cx - op.r * 0.35, gy = op.cy - op.r * 0.35;
           const gradient = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(0.01, op.r * 1.3));
-          gradient.addColorStop(0, rgba(BALL.light, 1)); gradient.addColorStop(0.5, rgba(BALL.body, 1)); gradient.addColorStop(1, rgba(BALL.dark, 1));
+          gradient.addColorStop(0, rgba(palette.light, 1)); gradient.addColorStop(0.5, rgba(palette.body, 1)); gradient.addColorStop(1, rgba(palette.dark, 1));
           ctx.fillStyle = gradient;
           ellipse(ctx, op.cx - op.r, op.cy - op.r, op.r * 2, op.r * 2); ctx.fill();
           break;
@@ -457,6 +478,8 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
+    if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
+    if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
     return text.length > PADDLE_SUFFIX.length && text.endsWith(PADDLE_SUFFIX) ? text.slice(0, -PADDLE_SUFFIX.length) : text;
   }
 
@@ -500,7 +523,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL,
+    STAGE, HUD_STAGE, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };

@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 117;
+  const RECEIVER_VERSION = 118;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -112,6 +112,7 @@
     }
     const playout = core.createPlayout();
     let manifest = null, manifestWait = null;
+    const ballAtlases = new Map();
     const pictures = new Map(); // sheet -> {image, scale, loaded}
     let plate = null, plateLoaded = false;
     let look = "man", lookLoadedAt = null, helloAt = null, debug = false;
@@ -151,6 +152,19 @@
         image.onerror = () => resolve(null);
         image.src = src;
       });
+    }
+
+    function ballAtlas(index) {
+      if (!ballAtlases.has(index)) {
+        const { ids, tile, columns, rows } = core.BALL_SPRITES;
+        const id = ids[index];
+        if (!id) return null;
+        ballAtlases.set(index, null);
+        loadImage(base + "balls/" + id + ".png?v=" + RECEIVER_VERSION).then((image) => {
+          if (image && image.naturalWidth === tile * columns && image.naturalHeight === tile * rows) ballAtlases.set(index, image);
+        });
+      }
+      return ballAtlases.get(index);
     }
 
     // The match's pictures warmed while the ready card is up, so its first frames draw nothing for the first time.
@@ -616,10 +630,30 @@
     // then each photograph carried a clip-path, and a clip-path on a layer of its own (`will-change`) is a mask the
     // Chromecast Ultra pays for every frame: a same-phone match drew 23 frames a second all match with the tall plates
     // (28 with the wide pair), 30 with the same pictures in boxes that clip (measured on the owner's Ultra, Nov 14 2026).
+    // Only load the alternate photographs if a frame asks for them.
+    const nightPlates = new Map();
+    function nightURL(tall) {
+      return base + (tall ? "NightCourtTall.webp" : "NightCourtWide.webp") + "?v=" + RECEIVER_VERSION;
+    }
+    function nightSource(tall) {
+      if (!nightPlates.has(tall)) {
+        const image = new Image();
+        image.onload = () => { weakKey = ""; stillShown = ""; showStill(); };
+        image.src = nightURL(tall);
+        nightPlates.set(tall, image);
+      }
+      const image = nightPlates.get(tall);
+      return image.complete && image.naturalWidth ? image : null;
+    }
+    function nightPlateFor(ops, tall) {
+      return ops.some((op) => op.kind === "P" && op.night && !!op.tall === tall) ? nightSource(tall) : null;
+    }
     function placePlate(op, image, clip) {
       image = image || plateImg;
       if (!op || !image) return;
       const key = [op.x, op.y, op.w, op.h].concat(clip ? [clip.x, clip.y, clip.w, clip.h] : []).map((v) => v.toFixed(1)).join(",");
+      const source = op.night ? nightURL(!!op.tall) : base + (op.tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp") + "?v=" + RECEIVER_VERSION;
+      if (image.getAttribute("src") !== source) image.src = source;
       if (image.dataset.rect === key) return;
       image.dataset.rect = key;
       const W = core.STAGE.width, H = core.STAGE.height;
@@ -685,7 +719,7 @@
     const tallSource = () => canvasTall || tallPlate;
     // What a draw's photographs depend on: their ops and which pictures there are to draw them with.
     function plateKey(plateOps) {
-      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0].join(",")).join(";")
+      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0, op.night ? 1 : 0].join(",")).join(";")
         + "|" + (canvasPlate ? "b" : plate ? "i" : "-") + (canvasTall ? "b" : tallPlate ? "i" : "-") + "|" + canvas.width;
     }
     // Under the photographs, where they don't reach: the page's own background (`.pk-stage`, a split screen's
@@ -723,7 +757,7 @@
       if (dirty) clipTo(dirty, k);
       paintBackground(split);
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource());
+      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
       ctx.restore();
       weakKey = key; lastDrawn = bounds; stillShown = "";
       return missing;
@@ -750,7 +784,7 @@
       ctx.setTransform(k, 0, 0, k, 0, 0);
       // A photograph still loading is left out (drawOps would fill its place with the court's blue): the page's
       // background shows there, as round a layer still loading on other TVs.
-      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource());
+      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
       ctx.restore();
       if (!rect) { stillShown = plateKey(ops); weakKey = ""; lastDrawn = null; }
     }
@@ -792,7 +826,7 @@
         if (clear) ctx.clearRect(Math.floor(clear.x * k) - 1, Math.floor(clear.y * k) - 1, Math.ceil(clear.w * k) + 3, Math.ceil(clear.h * k) + 3);
         else ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate));
+        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas);
         lastDrawn = union(ops.filter((op) => op.kind !== "P" && op.kind !== "V").map((op) => core.opBounds(op)));
       }
       stats.missing += missing;
@@ -1033,7 +1067,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1 };
+              paddle: 1, locker: 2 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             if (splitScreen && splitScreen.layer) ready.ss = 1;
             if (weak) ready.weak = 1;
