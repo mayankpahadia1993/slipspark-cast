@@ -114,6 +114,27 @@
         941
       ]
     },
+    "PickleballBackhandCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballBackhandCreator" : {
       "look" : "man",
       "paddle" : "paddle-creator",
@@ -236,6 +257,27 @@
         941
       ]
     },
+    "PickleballBackhandFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballBackhandFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -296,6 +338,26 @@
         941
       ]
     },
+    "PickleballBackhandFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballBackhandFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -319,6 +381,26 @@
     "PickleballBackhandSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballBackhandUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -421,6 +503,27 @@
       "kit" : "coral",
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballDinkCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -560,6 +663,27 @@
         941
       ]
     },
+    "PickleballDinkFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballDinkFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -620,6 +744,26 @@
         941
       ]
     },
+    "PickleballDinkFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballDinkFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -643,6 +787,26 @@
     "PickleballDinkSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballDinkUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -745,6 +909,27 @@
       "kit" : "coral",
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballForehandCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -884,6 +1069,27 @@
         941
       ]
     },
+    "PickleballForehandFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballForehandFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -944,6 +1150,26 @@
         941
       ]
     },
+    "PickleballForehandFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballForehandFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -967,6 +1193,26 @@
     "PickleballForehandSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballForehandUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -1710,6 +1956,27 @@
         941
       ]
     },
+    "PickleballOverheadCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballOverheadCreator" : {
       "look" : "man",
       "paddle" : "paddle-creator",
@@ -1832,6 +2099,27 @@
         941
       ]
     },
+    "PickleballOverheadFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballOverheadFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -1892,6 +2180,26 @@
         941
       ]
     },
+    "PickleballOverheadFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballOverheadFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -1915,6 +2223,26 @@
     "PickleballOverheadSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballOverheadUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -2017,6 +2345,27 @@
       "kit" : "coral",
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballServeCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -2156,6 +2505,27 @@
         941
       ]
     },
+    "PickleballServeFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballServeFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -2216,6 +2586,26 @@
         941
       ]
     },
+    "PickleballServeFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballServeFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -2239,6 +2629,26 @@
     "PickleballServeSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballServeUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -2341,6 +2751,27 @@
       "kit" : "coral",
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1152,
+        768
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          691,
+          461
+        ]
+      },
+      "source" : [
+        1536,
+        1024
+      ]
+    },
+    "PickleballShuffleCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1152,
@@ -2480,6 +2911,27 @@
         1024
       ]
     },
+    "PickleballShuffleFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1152,
+        768
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          691,
+          461
+        ]
+      },
+      "source" : [
+        1536,
+        1024
+      ]
+    },
     "PickleballShuffleFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -2540,6 +2992,26 @@
         1024
       ]
     },
+    "PickleballShuffleFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1152,
+        768
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          691,
+          461
+        ]
+      },
+      "source" : [
+        1536,
+        1024
+      ]
+    },
     "PickleballShuffleFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -2563,6 +3035,26 @@
     "PickleballShuffleSunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1152,
+        768
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          691,
+          461
+        ]
+      },
+      "source" : [
+        1536,
+        1024
+      ]
+    },
+    "PickleballShuffleUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1152,
@@ -2665,6 +3157,27 @@
       "kit" : "coral",
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballVolleyCoralUV" : {
+      "kit" : "coral",
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
@@ -2804,6 +3317,27 @@
         941
       ]
     },
+    "PickleballVolleyFemaleCoralUV" : {
+      "kit" : "coral",
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballVolleyFemaleCreator" : {
       "look" : "woman",
       "paddle" : "paddle-creator",
@@ -2864,6 +3398,26 @@
         941
       ]
     },
+    "PickleballVolleyFemaleUV" : {
+      "look" : "woman",
+      "paddle" : "pb-paddle-uv-edge",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
     "PickleballVolleyFoam" : {
       "look" : "man",
       "paddle" : "paddle-foam",
@@ -2887,6 +3441,26 @@
     "PickleballVolleySunset" : {
       "look" : "man",
       "paddle" : "paddle-sunset",
+      "scale" : 0.75,
+      "size" : [
+        1254,
+        706
+      ],
+      "small" : {
+        "scale" : 0.45000000000000001,
+        "size" : [
+          752,
+          423
+        ]
+      },
+      "source" : [
+        1672,
+        941
+      ]
+    },
+    "PickleballVolleyUV" : {
+      "look" : "man",
+      "paddle" : "pb-paddle-uv-edge",
       "scale" : 0.75,
       "size" : [
         1254,
