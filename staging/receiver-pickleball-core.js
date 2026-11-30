@@ -508,6 +508,9 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
+    for (const finish of ["Pearl", "Prism"]) {
+      if (text.length > finish.length && text.endsWith(finish)) return text.slice(0, -finish.length);
+    }
     if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
     if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
     if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
