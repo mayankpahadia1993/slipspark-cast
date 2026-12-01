@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 123;
+  const RECEIVER_VERSION = 126;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -634,9 +634,8 @@
     const alternatePlates = new Map();
     const reducedWeather = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const weatherTime = () => reducedWeather ? 0 : performance.now() / 1000;
-    const courts = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-", "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
     function venueURL(court, tall) {
-      return base + courts[court] + (tall ? "Tall.webp" : "Wide.webp") + "?v=" + RECEIVER_VERSION;
+      return base + core.courtFile(court, tall) + "?v=" + RECEIVER_VERSION;
     }
     function venueSource(court, tall) {
       const key = court + ":" + tall;
@@ -762,7 +761,9 @@
       if (dirty) clipTo(dirty, k);
       paintBackground(split);
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
+      // No weather on a weak dongle: it repaints only where things moved, and rain over the whole court every frame is
+      // the full repaint receiver 106 took away (Dec 1 2026).
+      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, null);
       ctx.restore();
       weakKey = key; lastDrawn = bounds; stillShown = "";
       return missing;
@@ -789,7 +790,7 @@
       ctx.setTransform(k, 0, 0, k, 0, 0);
       // A photograph still loading is left out (drawOps would fill its place with the court's blue): the page's
       // background shows there, as round a layer still loading on other TVs.
-      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
+      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, null);
       ctx.restore();
       if (!rect) { stillShown = plateKey(ops); weakKey = ""; lastDrawn = null; }
     }
@@ -832,7 +833,9 @@
         else ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(k, 0, 0, k, 0, 0);
         missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
-        lastDrawn = union(ops.filter((op) => op.kind !== "P" && op.kind !== "V").map((op) => core.opBounds(op)));
+        // The weather is drawn on this canvas each frame over the whole court: cleared next frame with the rest (Dec 1
+        // 2026, Thunder Basin's rain piled up into white columns while only the players' and the ball's places cleared).
+        lastDrawn = union(ops.map((op) => op.kind === "P" ? core.weatherBounds(op) : op.kind === "V" ? null : core.opBounds(op)));
       }
       stats.missing += missing;
       renderHUD(core.hudView(shown.hud, shown.moment));

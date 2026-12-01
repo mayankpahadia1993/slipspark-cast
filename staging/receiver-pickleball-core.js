@@ -35,6 +35,16 @@
   // banner and callout take the share of the screen they take on the phone
   // (as TVPickleballView's hudScale on an AirPlay TV).
   const HUD_STAGE = { width: 440 * 16 / 9, height: 440 };
+  // Every court by its wire number (the "P" op's seventh value; shared/pickleball/tv-courts.json, the Locker's court row):
+  // its pictures' names before "Wide.webp" / "Tall.webp" in pickleball/. 0 the classic court (PickleballCourt.webp), 1
+  // Night Court; a number past the list (a newer phone's court) draws the classic court. Since Dec 1 2026 each venue's
+  // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
+  const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
+    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+  function courtFile(court, tall) {
+    return court >= 1 && court < COURTS.length ? COURTS[court] + (tall ? "Tall.webp" : "Wide.webp")
+      : (tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp");
+  }
   // 2 (receiver 78): play with friends: the players' names, sheets in each player's kit, and the split screen.
   const VERSION = 2;
   const BALL = { light: [245, 255, 140], body: [219, 240, 51], dark: [153, 173, 20] };
@@ -73,7 +83,7 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] <= 9 ? { court: op[6] } : {}) };
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
@@ -299,8 +309,22 @@
   // `picture(sheet)` answers {image, scale} (scale: the file's pixels per
   // phone sheet pixel) or null; `plate` the court photograph (an image) or
   // null. `withPlate` false leaves the "P" op to a layer under the canvas.
+  // The courts with weather (iOS StadiumWeather, Android core StadiumWeather): rain on Monsoon Lights (4) and Thunder
+  // Basin (9), snow on Snowy Mountain (5), dust on Sandstorm Canyon (8). Ice Cavern's frost and sparkle are in its picture.
+  const WEATHER_COURTS = [4, 5, 8, 9];
+  // Where a "P" op's weather draws (stage points), or null: its plate and the streaks' reach past it (a stroke runs
+  // 0.042 of the plate's height right and 0.018 down from its head, its round cap half a line width more).
+  // Dec 1 2026 (the owner on the Living Room TV's Ultra, Thunder Basin: "This is messed up on the tv. Phone is good"):
+  // the layered canvas cleared only where the players and the ball had been, so each frame's rain stayed on it and 30
+  // frames a second of streaks piled up into solid white columns over the whole court. The draw loop now clears this too.
+  function weatherBounds(op) {
+    if (!op || op.kind !== "P" || !WEATHER_COURTS.includes(op.court)) return null;
+    const reach = op.h * 0.05;
+    return { x: op.x - reach, y: op.y - reach, w: op.w + reach * 3, h: op.h + reach * 3 };
+  }
+  // `seconds` null draws no weather (a weak dongle, whose canvas repaints only where things moved).
   function drawWeather(ctx, op, seconds) {
-    if (![4, 5, 8, 9].includes(op.court)) return;
+    if (seconds === null || !WEATHER_COURTS.includes(op.court)) return;
     const rain = op.court === 4 || op.court === 9, dust = op.court === 8;
     const fraction = (value) => value - Math.floor(value);
     const cycle = fraction(seconds / 24);
@@ -557,7 +581,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };

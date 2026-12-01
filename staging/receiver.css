@@ -324,6 +324,9 @@ body[data-scene-weak="1"] .scene-hud *, body[data-scene-weak="1"] .scene-hud { a
 .setup-photo img { border-radius: 1vw; box-shadow: 0 0 0 3px #ffc252; }
 .setup-examples figcaption { color: var(--muted); font-size: clamp(14px, 1.3vw, 24px); font-weight: 800; }
 .positioning-screen .stadium-card { width: min(62vw, 1200px); }
+/* Dec 1 2026 (build 457, shared/crease/setup-screen.json "scrim"): every ground paints RALLYCADE boards since 456; the
+   owner: "It's ok if they hide the boards during setup". The centred card sits on the phone's soft ink panel. */
+.positioning-screen .stadium-card { padding: 3.4vh 2.6vw; border-radius: 1.6vw; background: rgba(18, 43, 38, .7); }
 #positioning-detail { white-space: pre-line; }
 .hold { display: flex; align-items: center; gap: 1.2vw; margin-top: 2vh; }
 .hold[hidden] { display: none; }
@@ -576,3 +579,54 @@ body[data-card="picture"] #app, body[data-card="waiting"] #app { visibility: hid
 /* Pickleball under the split screen: its own score bug gives way to the bar. */
 .pk-hud.pk-ss .pk-scorebug { display: none; }
 .pk-split-host { position: absolute; inset: 0; pointer-events: none; }
+
+/* Dec 1 2026: the "Specials in play" card at a game's start (receiver-specials.js, shared/career/specials-intro.json),
+   top centre over the stadium, its HUD and the pickleball court, below the scorebug's row. Sized on the 16:9 stage
+   (--sp-u is a hundredth of its width: 19.2 px at 1920, 12.8 at 1280), in the stadium's ink, cream and gold. One
+   opacity/transform fade; nothing else moves. */
+.specials {
+  --sp-u: min(1vw, 1.7778vh);
+  --sp-cream: #fcf5de;
+  --sp-gold: #ffc252;
+  --sp-ink: 18, 43, 38;
+  position: fixed; left: 50%; top: calc(50vh - 28.125 * var(--sp-u) + 7.4 * var(--sp-u)); z-index: 16;
+  transform: translateX(-50%); pointer-events: none;
+  font-family: Inter, "Google Sans", system-ui, sans-serif; color: var(--sp-cream);
+}
+.specials .sp-card {
+  width: max-content; max-width: calc(44 * var(--sp-u));
+  padding: calc(1.25 * var(--sp-u)) calc(1.9 * var(--sp-u)) calc(1.4 * var(--sp-u));
+  border-radius: calc(1.45 * var(--sp-u)); border: calc(.12 * var(--sp-u)) solid rgba(255, 194, 82, .55);
+  background: rgba(var(--sp-ink), .93); box-shadow: 0 calc(.5 * var(--sp-u)) calc(2 * var(--sp-u)) rgba(0, 0, 0, .45);
+  text-align: center;
+  opacity: 0; transform: translateY(calc(-.8 * var(--sp-u))) scale(.98);
+  transition: opacity .28s ease, transform .28s ease;
+}
+.specials[data-on="1"] .sp-card { opacity: 1; transform: none; }
+.specials[data-count="2"] .sp-card, .specials[data-count="3"] .sp-card, .specials[data-count="4"] .sp-card { max-width: calc(66 * var(--sp-u)); }
+.specials .sp-tag {
+  display: inline-block; padding: calc(.28 * var(--sp-u)) calc(.85 * var(--sp-u)); border-radius: 999px;
+  background: var(--sp-gold); color: rgb(var(--sp-ink));
+  font: 900 calc(.92 * var(--sp-u))/1.2 Inter, "Google Sans", system-ui, sans-serif; letter-spacing: .16em;
+}
+.specials .sp-title {
+  margin: calc(.45 * var(--sp-u)) 0 calc(.85 * var(--sp-u));
+  font: 900 calc(2.25 * var(--sp-u))/1.1 Nunito, "Varela Round", "Google Sans", sans-serif; letter-spacing: -.01em; color: var(--sp-cream);
+}
+.specials .sp-items { display: grid; grid-template-columns: 1fr; gap: calc(.9 * var(--sp-u)) calc(2.2 * var(--sp-u)); text-align: left; }
+.specials[data-count="2"] .sp-items, .specials[data-count="3"] .sp-items, .specials[data-count="4"] .sp-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.specials .sp-item { min-width: 0; }
+.specials .sp-name {
+  display: block; margin-bottom: calc(.25 * var(--sp-u));
+  font: 900 calc(1.62 * var(--sp-u))/1.15 Nunito, "Varela Round", "Google Sans", sans-serif; color: var(--sp-gold);
+}
+.specials .sp-line {
+  display: flex; align-items: flex-start; gap: calc(.5 * var(--sp-u)); margin: calc(.18 * var(--sp-u)) 0 0;
+  font-size: calc(1.4 * var(--sp-u)); font-weight: 700; line-height: 1.3; color: var(--sp-cream);
+}
+/* A small gold bolt, a CSS shape: no font glyph, no picture. */
+.specials .sp-bolt {
+  flex: none; width: calc(.78 * var(--sp-u)); height: calc(1.15 * var(--sp-u)); margin-top: calc(.3 * var(--sp-u));
+  background: var(--sp-gold); clip-path: polygon(62% 0, 8% 58%, 44% 58%, 32% 100%, 92% 38%, 56% 38%);
+}
+body[data-scene-weak="1"] .specials .sp-card { transition: none; }
