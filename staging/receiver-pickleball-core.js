@@ -463,6 +463,29 @@
       x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16 };
   }
 
+  // Receiver 127 (Dec 1 2026, the owner's photo on build 458 / receiver 126): Crosswind Roof's "Paused" chip drew "Pause" over
+  // "d". The phone sizes the banner to its words in its own font (SF Rounded on an iPhone, the app's on Android) and sends that
+  // width; the TV draws them in Nunito, which runs wider, and the card's 1 px border took 2 px more than the phone's chrome.
+  // `overflow-wrap: anywhere` then split the word. Now the card is as wide as its words on the TV (never narrower than the
+  // phone's width, never wider than its widest banner, at least the phone's), a word never splits, and it keeps the edge the
+  // phone placed it against: the right edge under the controls, the left edge, or (a split screen's half) its centre.
+  const BANNER_MAX = 340, BANNER_EDGE = 40;
+  function bannerBox(b, stageWidth) {
+    const width = Math.max(0, Number(b.width) || 0), x = Number(b.x) || 0, stage = Number(stageWidth) || HUD_STAGE.width;
+    const box = { minWidth: width, maxWidth: Math.max(width, BANNER_MAX + 20), top: Number(b.y) || 0 };
+    const right = stage - (x + width);
+    if (right <= BANNER_EDGE) return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
+    if (x <= BANNER_EDGE) return Object.assign(box, { anchor: "left", left: x });
+    return Object.assign(box, { anchor: "centre", centre: x + width / 2 });
+  }
+
+  // The banner's left edge once drawn `drawn` wide: against its anchor, never off the stage.
+  function bannerLeft(box, drawn, stageWidth) {
+    const stage = Number(stageWidth) || HUD_STAGE.width, width = Math.max(0, Number(drawn) || 0);
+    const left = box.anchor === "right" ? stage - box.right - width : box.anchor === "centre" ? box.centre - width / 2 : box.left;
+    return Math.max(0, Math.min(stage - width, left));
+  }
+
   function calloutView(c, t) {
     if (!c || !c.tx || !Number.isFinite(Number(c.at))) return undefined;
     const age = (t - Number(c.at)) / 1000;
@@ -583,6 +606,6 @@
   return {
     STAGE, HUD_STAGE, COURTS, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
 });

@@ -500,11 +500,13 @@ body[data-card="picture"] #app, body[data-card="waiting"] #app { visibility: hid
 .pk-band { display: flex; gap: 6px; padding: 5px 14px; background: rgba(var(--ink), .08); font-size: 10px; font-weight: 900; letter-spacing: 1.4px; white-space: nowrap; }
 .pk-band span { color: rgba(var(--ink), .6); }
 /* The banner where the phone's layout put it (PickleballHUDLayout on the TV's 1920 x 1080). */
-.pk-banner { position: absolute; display: flex; align-items: stretch; gap: 8px; padding: 8px 12px 8px 10px; box-sizing: border-box;
+/* Receiver 127: as wide as its words in Nunito (min and max widths from receiver-pickleball-core bannerBox), a word never
+   split: "Paused" drew as "Pause" over "d" at the phone's width (the owner's photo, build 458 / receiver 126). */
+.pk-banner { position: absolute; display: flex; align-items: stretch; gap: 8px; padding: 8px 12px 8px 10px; box-sizing: border-box; width: max-content;
   border-radius: 16px; background: rgba(var(--ink), .9); border: 1px solid rgba(252,245,222,.1); --tone: var(--cream); }
 .pk-banner.pk-in { animation: pk-fade .2s ease-out; }
 .pk-bar { flex: none; width: 3px; margin: 2px 0; border-radius: 2px; background: var(--tone); }
-.pk-banner span { color: var(--tone); font: 900 16px/1.2 Nunito, "Varela Round", sans-serif; overflow-wrap: anywhere; }
+.pk-banner span { color: var(--tone); font: 900 16px/1.2 Nunito, "Varela Round", sans-serif; overflow-wrap: normal; word-break: normal; hyphens: none; }
 @keyframes pk-fade { from { opacity: 0; } to { opacity: 1; } }
 /* The shot just played, bottom corner away from the player (PickleballShotCallout). */
 .pk-callout { position: absolute; right: 20px; bottom: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px;

@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 126;
+  const RECEIVER_VERSION = 127;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -876,11 +876,16 @@
         set("banner" + suffix, b ? JSON.stringify(b) : "", () => {
           banner.hidden = !b;
           if (!b) return;
-          Object.assign(banner.style, { left: b.x + "px", top: b.y + "px", width: b.width + "px" });
+          // Receiver 127: as wide as its words in the TV's font, against the edge the phone put it at, on the stage (core
+          // bannerBox, bannerLeft): one layout read when its words change.
+          const box = core.bannerBox(b, core.HUD_STAGE.width);
+          Object.assign(banner.style, { top: box.top + "px", minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
+          banner.dataset.anchor = box.anchor;
           banner.style.setProperty("--tone", b.color);
           const words = el("pk-banner" + suffix + "-text");
           words.style.fontSize = b.fontSize + "px";
           setText(words, b.text);
+          banner.style.left = core.bannerLeft(box, banner.offsetWidth || box.minWidth, core.HUD_STAGE.width) + "px";
           // A new line fades in (the phone's .transition(.opacity)). Receiver 106: not on a weak dongle, where the fade
           // repaints the HUD every frame for its 0.2 s and the restart forces a layout.
           if (!weak) { banner.classList.remove("pk-in"); void banner.offsetWidth; banner.classList.add("pk-in"); }
