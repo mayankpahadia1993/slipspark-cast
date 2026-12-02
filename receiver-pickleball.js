@@ -36,7 +36,7 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 117;
+  const RECEIVER_VERSION = 128;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -112,6 +112,7 @@
     }
     const playout = core.createPlayout();
     let manifest = null, manifestWait = null;
+    const ballAtlases = new Map();
     const pictures = new Map(); // sheet -> {image, scale, loaded}
     let plate = null, plateLoaded = false;
     let look = "man", lookLoadedAt = null, helloAt = null, debug = false;
@@ -151,6 +152,19 @@
         image.onerror = () => resolve(null);
         image.src = src;
       });
+    }
+
+    function ballAtlas(index) {
+      if (!ballAtlases.has(index)) {
+        const { ids, tile, columns, rows } = core.BALL_SPRITES;
+        const id = ids[index];
+        if (!id) return null;
+        ballAtlases.set(index, null);
+        loadImage(base + "balls/" + id + ".png?v=" + RECEIVER_VERSION).then((image) => {
+          if (image && image.naturalWidth === tile * columns && image.naturalHeight === tile * rows) ballAtlases.set(index, image);
+        });
+      }
+      return ballAtlases.get(index);
     }
 
     // The match's pictures warmed while the ready card is up, so its first frames draw nothing for the first time.
@@ -616,10 +630,34 @@
     // then each photograph carried a clip-path, and a clip-path on a layer of its own (`will-change`) is a mask the
     // Chromecast Ultra pays for every frame: a same-phone match drew 23 frames a second all match with the tall plates
     // (28 with the wide pair), 30 with the same pictures in boxes that clip (measured on the owner's Ultra, Nov 14 2026).
+    // Only load the alternate photographs if a frame asks for them.
+    const alternatePlates = new Map();
+    const reducedWeather = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const weatherTime = () => reducedWeather ? 0 : performance.now() / 1000;
+    function venueURL(court, tall) {
+      return base + core.courtFile(court, tall) + "?v=" + RECEIVER_VERSION;
+    }
+    function venueSource(court, tall) {
+      const key = court + ":" + tall;
+      if (!alternatePlates.has(key)) {
+        if (alternatePlates.size >= 2) alternatePlates.delete(alternatePlates.keys().next().value);
+        const image = new Image();
+        image.onload = () => { weakKey = ""; stillShown = ""; showStill(); };
+        image.src = venueURL(court, tall);
+        alternatePlates.set(key, image);
+      }
+      const image = alternatePlates.get(key);
+      return image.complete && image.naturalWidth ? image : null;
+    }
+    function nightPlateFor(ops, tall) {
+      return ops.some((op) => op.kind === "P" && op.night && !!op.tall === tall) ? venueSource(1, tall) : null;
+    }
     function placePlate(op, image, clip) {
       image = image || plateImg;
       if (!op || !image) return;
       const key = [op.x, op.y, op.w, op.h].concat(clip ? [clip.x, clip.y, clip.w, clip.h] : []).map((v) => v.toFixed(1)).join(",");
+      const source = (op.court || op.night) ? venueURL(op.court || 1, !!op.tall) : base + (op.tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp") + "?v=" + RECEIVER_VERSION;
+      if (image.getAttribute("src") !== source) image.src = source;
       if (image.dataset.rect === key) return;
       image.dataset.rect = key;
       const W = core.STAGE.width, H = core.STAGE.height;
@@ -685,7 +723,7 @@
     const tallSource = () => canvasTall || tallPlate;
     // What a draw's photographs depend on: their ops and which pictures there are to draw them with.
     function plateKey(plateOps) {
-      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0].join(",")).join(";")
+      return plateOps.map((op) => [op.kind, op.x, op.y, op.w, op.h, op.tall ? 1 : 0, op.court || (op.night ? 1 : 0)].join(",")).join(";")
         + "|" + (canvasPlate ? "b" : plate ? "i" : "-") + (canvasTall ? "b" : tallPlate ? "i" : "-") + "|" + canvas.width;
     }
     // Under the photographs, where they don't reach: the page's own background (`.pk-stage`, a split screen's
@@ -723,7 +761,9 @@
       if (dirty) clipTo(dirty, k);
       paintBackground(split);
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource());
+      // No weather on a weak dongle: it repaints only where things moved, and rain over the whole court every frame is
+      // the full repaint receiver 106 took away (Dec 1 2026).
+      const missing = core.drawOps(ctx, ops, picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, null);
       ctx.restore();
       weakKey = key; lastDrawn = bounds; stillShown = "";
       return missing;
@@ -750,7 +790,7 @@
       ctx.setTransform(k, 0, 0, k, 0, 0);
       // A photograph still loading is left out (drawOps would fill its place with the court's blue): the page's
       // background shows there, as round a layer still loading on other TVs.
-      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource());
+      core.drawOps(ctx, ops.filter((op) => op.kind !== "P" || (op.tall ? tallSource() : wideSource())), picture, wideSource(), true, tallSource(), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, null);
       ctx.restore();
       if (!rect) { stillShown = plateKey(ops); weakKey = ""; lastDrawn = null; }
     }
@@ -792,8 +832,10 @@
         if (clear) ctx.clearRect(Math.floor(clear.x * k) - 1, Math.floor(clear.y * k) - 1, Math.ceil(clear.w * k) + 3, Math.ceil(clear.h * k) + 3);
         else ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate));
-        lastDrawn = union(ops.filter((op) => op.kind !== "P" && op.kind !== "V").map((op) => core.opBounds(op)));
+        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
+        // The weather is drawn on this canvas each frame over the whole court: cleared next frame with the rest (Dec 1
+        // 2026, Thunder Basin's rain piled up into white columns while only the players' and the ball's places cleared).
+        lastDrawn = union(ops.map((op) => op.kind === "P" ? core.weatherBounds(op) : op.kind === "V" ? null : core.opBounds(op)));
       }
       stats.missing += missing;
       renderHUD(core.hudView(shown.hud, shown.moment));
@@ -834,11 +876,16 @@
         set("banner" + suffix, b ? JSON.stringify(b) : "", () => {
           banner.hidden = !b;
           if (!b) return;
-          Object.assign(banner.style, { left: b.x + "px", top: b.y + "px", width: b.width + "px" });
+          // Receiver 127: as wide as its words in the TV's font, against the edge the phone put it at, on the stage (core
+          // bannerBox, bannerLeft): one layout read when its words change.
+          const box = core.bannerBox(b, core.HUD_STAGE.width);
+          Object.assign(banner.style, { top: box.top + "px", minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
+          banner.dataset.anchor = box.anchor;
           banner.style.setProperty("--tone", b.color);
           const words = el("pk-banner" + suffix + "-text");
           words.style.fontSize = b.fontSize + "px";
           setText(words, b.text);
+          banner.style.left = core.bannerLeft(box, banner.offsetWidth || box.minWidth, core.HUD_STAGE.width) + "px";
           // A new line fades in (the phone's .transition(.opacity)). Receiver 106: not on a weak dongle, where the fade
           // repaints the HUD every frame for its 0.2 s and the restart forces a layout.
           if (!weak) { banner.classList.remove("pk-in"); void banner.offsetWidth; banner.classList.add("pk-in"); }
@@ -1033,7 +1080,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1 };
+              paddle: 1, locker: 3 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             if (splitScreen && splitScreen.layer) ready.ss = 1;
             if (weak) ready.weak = 1;

@@ -366,7 +366,7 @@
   // phone sends those, 2.9.9's too. Pickleball: a view other than off, or a frame, on its channel. Nothing at the cast's
   // start: the phones say hello on both channels whatever the player goes on to play.
   const waitForGame = query.get("games") === "1"
-    || (!preview && !query.get("scene") && !query.get("pickleball") && !!(window.cast && window.cast.framework));
+    || (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("specials") && !!(window.cast && window.cast.framework));
   const CRICKET_SCREENS = new Set(["positioning", "cricket", "timingCheck", "cricketDuelHandoff", "cricketDuelResult"]);
   let game = null;
   function selectGame(next) {
@@ -402,7 +402,7 @@
       const cheque = element("celebration-cheque");
       celebrationRoot.dataset.fits = JSON.stringify({ fits, sheet: [sheet.left, sheet.top, sheet.width, sheet.height].map(Math.round),
         transform: cheque.style.transform, font: getComputedStyle(document.querySelector("#celebration .cq-text")).fontFamily,
-        trophy: !!document.querySelector("#celebration-trophy svg path") });
+        trophy: !!document.querySelector("#celebration-trophy svg path, #celebration-trophy svg image") });
     });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(write); else write();
   }
@@ -500,7 +500,23 @@
     });
   }
 
-  if (!preview && !query.get("scene") && !query.get("pickleball") && window.cast && window.cast.framework) {
+  // Dec 1 2026: the "Specials in play" card at a game's start (receiver-specials.js, shared/career/specials-intro.json),
+  // sent on the game's own channel (the scene's or pickleball's) as {t: "specials", on: 1|0, k, ...}.
+  const specialsModule = window.RallycadeSpecials;
+  const specials = specialsModule && document.getElementById("specials")
+    && specialsModule.createSpecials({ root: document.getElementById("specials"), tvSeconds: 4 });
+  window.__rallycadeSpecials = specials;
+  // ?specials=<a show message as JSON> shows the card on load, for renders and tests (`&hold=1` keeps it up).
+  if (specials && query.get("specials")) {
+    try {
+      const shown = JSON.parse(query.get("specials"));
+      if (query.get("hold") === "1") shown.ms = 4000;
+      specials.handle(shown);
+      if (query.get("hold") === "1") window.setInterval(() => specials.handle(shown), 1000);
+    } catch (error) { console.error(error); }
+  }
+
+  if (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("specials") && window.cast && window.cast.framework) {
     const context = window.cast.framework.CastReceiverContext.getInstance();
     let reportFailure = () => {};
     // Receiver 63: one phone owns the TV when a room shares it (receiver-shared.js).
@@ -571,6 +587,8 @@
         }
         // Receiver 83: the stadium on, or its frames, is cricket selected.
         const kind = event.data && event.data.t;
+        if (kind === "specials") { if (specials) specials.handle(event.data); return; }
+        if (kind === "scene" && event.data.on !== 1 && specials) specials.clear();
         if ((kind === "scene" && event.data.on === 1) || kind === "f" || kind === "fs" || kind === "b") selectGame("cricket");
         try { scene.handle(event.data); } catch (error) { scene.report("handle", error); }
         if (event.data && event.data.t === "scene") {
@@ -637,6 +655,8 @@
         // Receiver 83: a pickleball view (its setup's ready card, the match, its result) or frame is pickleball selected.
         // Receiver 111: its view off while pickleball is on is no game chosen again (core.gameAfterPickleball).
         const data = event.data;
+        if (data && data.t === "specials") { if (specials) specials.handle(data); return; }
+        if (data && data.t === "view" && data.v === "off" && specials) specials.clear();
         const next = core.gameAfterPickleball(game, data);
         if (next !== game) selectGame(next);
         try { pickleball.handle(event.data); } catch (error) { pickleball.report("handle", error); }

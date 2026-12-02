@@ -241,6 +241,7 @@
     // Receiver 105: counts every change to which picture a key draws (a picture in, a look chosen, the whites on or
     // off): the live batter's layer (liveLayer) is kept only while it holds.
     let artEpoch = 0;
+    let pictureLoadGeneration = 0;
 
     function addImage(key, source) {
       images.set(key, source);
@@ -394,7 +395,13 @@
     }
 
     function loadPicture(key, url, blob) {
+      const generation = pictureLoadGeneration;
       return decodePicture(key, url, blob).then(({ image, bitmap }) => {
+        // Switching games can release the stadium while this image decodes.
+        if (released || setAside || generation !== pictureLoadGeneration) {
+          if (bitmap && bitmap.close) bitmap.close();
+          return null;
+        }
         if (bitmap) {
           const old = bitmaps.get(key);
           if (old && old.close) old.close();
@@ -468,15 +475,19 @@
       if (!sheet || sheet.failed) return Promise.resolve();
       if (sheet.image) addSprites(sheet);
       if (sheet.promise) return sheet.promise;
+      const generation = pictureLoadGeneration;
       const waiting = sheet.keys.filter((key) => !images.has(key));
       waiting.forEach((key) => loading.add(key));
       // Receiver 77: from the TV's own copy when it has one.
       sheet.promise = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
+        if (released || setAside || generation !== pictureLoadGeneration) {
+          if (bitmap && bitmap.close) bitmap.close();
+          return;
+        }
         // A file that isn't the size the manifest says is out of date.
         if ((image.naturalWidth || image.width) !== sheet.width || (image.naturalHeight || image.height) !== sheet.height) {
           throw new Error("atlas " + sheet.file + " is " + (image.naturalWidth || image.width) + "x" + (image.naturalHeight || image.height));
         }
-        if (released) { if (bitmap && bitmap.close) bitmap.close(); sheet.promise = null; return; }
         sheet.image = image;
         sheet.bitmap = bitmap;
         addSprites(sheet);
@@ -484,6 +495,7 @@
         // Its kit masks with it when the phone's hello named a dyed kit (receiver 73), before his first ball.
         prepareDressingSheet(id);
       }).catch((error) => {
+        if (released || setAside || generation !== pictureLoadGeneration) return;
         // Each of its pictures from its own file, as before the atlases.
         sheet.failed = true;
         waiting.forEach((key) => loading.delete(key));
@@ -1976,7 +1988,7 @@
     // Receiver 112: `runs: 0` draws a batter whose hands follow the player's every piece every draw (no liveRuns), as
     // receiver 111 did. `layers: ...` is taken; `evict: 0` keeps every photo's GPU layer for the page's life (receiver 111).
     const TUNED = Object.freeze({ blur: "shadow", layers: "bounded", cover: "clip", bitmaps: 0, shade: "thirds", blend: 1, cache: 1, photo: "layer", opaque: 0,
-      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1 });
+      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1, under: 1, state: 1, pan: 1 });
     // A weak dongle (core.isWeakDongle): no redraw only to blend between
     // frames (each draw costs it ~30 ms of its page's thread) and glows
     // drawn plain, never blurred.
@@ -2075,6 +2087,16 @@
       clipTo(c, frame, clipRef, scale);
       c.globalAlpha = Math.max(0, Math.min(1, alpha / 1000));
       c.globalCompositeOperation = blend || "source-over";
+    }
+
+    // Receiver 128 (`state`, bench `x.state: 0` as before): a plain command without a clip sets its opacity and blending
+    // without saving the canvas's state and putting it back (two of a command's few canvas calls, and a copy of the
+    // state each; every command sets its own transform, opacity, blending, colour and line). Returns whether it saved.
+    function enter(c, frame, alpha, blend, clipRef, scale) {
+      if (!tune.state || (clipRef >= 0 && frame.cl[clipRef])) { begin(c, frame, alpha, blend, clipRef, scale); return true; }
+      c.globalAlpha = Math.max(0, Math.min(1, alpha / 1000));
+      c.globalCompositeOperation = blend || "source-over";
+      return false;
     }
 
     function shading(c, value, multiply) {
@@ -2177,7 +2199,7 @@
       const blend = o && o.blend != null ? o.blend : op[2];
       if (kind === "f" || kind === "s") {
         const multiply = o && o.multiply !== undefined ? o.multiply : filtersOf(frame, kind === "f" ? op[7] : op[9]).multiply;
-        begin(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : kind === "f" ? op[8] : op[10], scale);
+        const saved = enter(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : kind === "f" ? op[8] : op[10], scale);
         c.setTransform(scale, 0, 0, scale, 0, 0);
         c.beginPath();
         core.tracePath(c, op[3], op[4]);
@@ -2189,7 +2211,7 @@
           c.strokeStyle = shading(c, op[5], multiply);
           c.stroke();
         }
-        c.restore();
+        if (saved) c.restore();
         return;
       }
       if (kind === "i") {
@@ -2198,14 +2220,14 @@
         // The bowler's-end batter in his kit (receiver 73): his frame dyed once for the look.
         if ((op[7] || op[8]) && drawn.cut) drawn = dress(drawn, op[7] || "", op[8] || "") || drawn;
         const multiply = o && o.multiply !== undefined ? o.multiply : filtersOf(frame, op[5]).multiply;
-        begin(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : op[6], scale);
+        const saved = enter(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : op[6], scale);
         if (multiply) c.globalAlpha *= Math.max(0, Math.min(1, multiply[3] / 1000));
         const m = op[4];
         c.setTransform(scale * m[0] / 10000, scale * m[1] / 10000, scale * m[2] / 10000, scale * m[3] / 10000,
           scale * m[4] / 10, scale * m[5] / 10);
         if (multiply) c.drawImage(tint(drawn, multiply), 0, 0, drawn.size.width, drawn.size.height);
         else drawPicture(c, drawn);
-        c.restore();
+        if (saved) c.restore();
       }
     }
 
@@ -2371,7 +2393,10 @@
         photoPending = cover >= 0 && !layered && !inCanvas;
         framePhoto = cover >= 0;
       }
-      const rest = drawStatic(frame, from, drawn);
+      // Receiver 128: with the camera moving (the photo under everything drawn elsewhere than the draw before), no static
+      // layer at all (cameraMoved).
+      const panning = !rehearsing && cover >= 0 && cameraMoved(frame.o[cover]);
+      const rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
@@ -2443,7 +2468,7 @@
     // commands' arrays rewritten each draw) is never keyed from the cache:
     // a stale key made a moving fielder look unchanged and blitted it where
     // it was a draw before.
-    const staticLayer = { canvas: null, key: null, keys: null, rects: null, built: 0, hits: 0, ops: 0, draws: 0 };
+    const staticLayer = { canvas: null, key: null, keys: null, rects: null, built: 0, hits: 0, ops: 0, draws: 0, under: 0 };
     let lastStaticKeys = null;
     let lastCandidateKey = null;
     const opKeys = new WeakMap();
@@ -2495,7 +2520,15 @@
       }
       return boxes;
     }
-    function splitStatic(frame, from, previous, keys, boxes) {
+    // Receiver 124 (Dec 1 2026, the owner's iOS 456 and Android 27628 on the Living Room TV's Ultra at a rainy, snowy or
+    // dusty ground: "a little laggy overall", static layer hits 0.1-0.3 a draw against 0.8-0.9 before, drawMs 2-5 -> 7-11,
+    // 17-24 draws a second): the ground's weather (StadiumWeather, two strokes across the whole stage) comes just after
+    // the photo, behind everyone, and moves every frame, so every unchanged command after it (boards, fielders, shadows)
+    // overlapped a changed one and none went in the layer. Commands that come before the layer's first are drawn under
+    // it, in their order (source-over composites the same either way), so a changed command there blocks nothing: the
+    // layer may start after a stage-sized changed command (the weather, a tint) when that keeps more commands in it.
+    const UNDER_SHARE = 0.25;
+    function statesFrom(frame, from, start, previous, keys, boxes) {
       const statics = [];
       const changed = [];
       for (let index = from; index < frame.o.length; index += 1) {
@@ -2503,10 +2536,30 @@
         if (op[0] === "L" || op[0] === "B" || op[0] === "l") break;
         const padded = boxes[index];
         if (!padded) break;
+        if (index < start) continue;
         if (staticable(op) && previous && previous.has(keys[index]) && !changed.some((other) => overlaps(other, padded))) statics.push(index);
-        else changed.push(padded);
+        // Receiver 124: a changed command before the layer's first is drawn under it.
+        else if (statics.length || !tune.under) changed.push(padded);
       }
       return statics;
+    }
+    function splitStatic(frame, from, previous, keys, boxes) {
+      let best = statesFrom(frame, from, from, previous, keys, boxes);
+      if (!tune.under || !previous) return best;
+      const stage = STAGE.width * STAGE.height;
+      let tried = 0;
+      for (let index = from; index < frame.o.length && tried < 3; index += 1) {
+        const op = frame.o[index];
+        if (op[0] === "L" || op[0] === "B" || op[0] === "l") break;
+        const box = boxes[index];
+        if (!box) break;
+        if (staticable(op) && previous.has(keys[index])) continue;
+        if ((box[2] - box[0]) * (box[3] - box[1]) < UNDER_SHARE * stage) continue;
+        tried += 1;
+        const after = statesFrom(frame, from, index + 1, previous, keys, boxes);
+        if (after.length > best.length) best = after;
+      }
+      return best;
     }
     // Where the layer's commands are in this frame, or null when it doesn't
     // fit: each must be there in the layer's order, before anything without
@@ -2527,7 +2580,8 @@
           if (others.some((other) => overlaps(other, padded))) return null;
           at.push(index);
           next += 1;
-        } else {
+        } else if (next || !tune.under) {
+          // Receiver 124: one before the layer's first command is drawn under the layer.
           others.push(padded);
         }
       }
@@ -2603,6 +2657,13 @@
         buildLayer(frame, statics, keys);
         used = statics;
       }
+      // Receiver 124: what comes before the layer's first command, drawn first, in its order (the photo, the weather).
+      const first = used.length ? Math.min.apply(null, used) : from;
+      if (tune.under && first > from) {
+        paint(ctx, Object.assign({}, frame, { o: frame.o.slice(from, first) }), 0,
+          { s: scale, width: canvas.width, height: canvas.height, layers: null, live: null, cacheLive: false }, 0, drawn);
+        staticLayer.under += first - from;
+      }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
@@ -2619,7 +2680,8 @@
       }
       staticLayer.ops += used.length;
       const skip = new Set(used);
-      const rest = Object.assign({}, frame, { o: frame.o.filter((op, index) => index >= from && !skip.has(index)) });
+      const underTo = tune.under ? first : from;
+      const rest = Object.assign({}, frame, { o: frame.o.filter((op, index) => index >= underTo && !skip.has(index)) });
       return { frame: rest, from: 0 };
     }
     function dropStaticLayer() {
@@ -2629,7 +2691,29 @@
       lastStaticKeys = null;
       lastCandidateKey = null;
       if (staticLayer.canvas) { try { staticLayer.canvas.width = 0; staticLayer.canvas.height = 0; } catch (error) { /* gone */ } staticLayer.canvas = null; }
+      panPhoto = null;
       dropLiveLayer();
+    }
+
+    // Receiver 128 (`pan`, bench `x.pan: 0` as before): while the camera moves, every command moves on the stage, so the
+    // static layer finds nothing to hold, yet it wrote out each of a blended draw's ~60 commands as text, worked out
+    // their bounds and looked for a layer every draw (receiver 113's profile of the Ultra: the static layer 3.1 ms of an
+    // 8.6 ms draw). Those draws skip it; the draw after the camera stops starts it afresh.
+    let panPhoto = null;
+    const sameMatrix = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4] && a[5] === b[5];
+    function cameraMoved(photo) {
+      const was = panPhoto;
+      const m = photo[4];
+      panPhoto = { key: photo[3], m: Array.isArray(m) ? m.slice() : null };
+      return !!(was && was.key === photo[3] && was.m && panPhoto.m && !sameMatrix(was.m, panPhoto.m));
+    }
+    // Draws since the page loaded that skipped it (`panned` in stats, as `cached` counts the layer's hits).
+    let pannedDraws = 0;
+    function skipStatic(frame, from) {
+      pannedDraws += 1;
+      lastStaticKeys = null;
+      lastCandidateKey = null;
+      return { frame, from };
     }
 
     // MARK: Live batter layer (receiver 105, Nov 20 2026)
@@ -3345,7 +3429,7 @@
           drawSlow: counters.drawMs.filter((ms) => ms >= 50).length,
           dressMax: Number(counters.dressMax.toFixed(1)), dressed: counters.dressed,
           dressReadMax: Number(counters.dressReadMax.toFixed(1)), dressDyeMax: Number(counters.dressDyeMax.toFixed(1)),
-          missing: counters.missing, images: images.size, layers: backdropLayers.size, warmed: warmed.size, cached: staticLayer.hits, rebuilt: staticLayer.built, batter: liveLayer.hits, batterRuns: liveRuns.hits, bitmaps: bitmaps.size, queue: timeline.length,
+          missing: counters.missing, images: images.size, layers: backdropLayers.size, warmed: warmed.size, cached: staticLayer.hits, rebuilt: staticLayer.built, panned: pannedDraws, batter: liveLayer.hits, batterRuns: liveRuns.hits, bitmaps: bitmaps.size, queue: timeline.length,
           // How glows are blurred (receiver 57): as shadows, or in small canvases.
           glow: tune.blur === "filter" ? "filter" : tune.blur === "off" ? "off" : castsOffstageShadows() ? "shadow" : "scratch",
           synced: clock.synced ? 1 : 0, w: canvas.width, canvas: plan.why, weak: plan.weak ? 1 : 0, light: plan.light ? 1 : 0,
@@ -3527,7 +3611,7 @@
       // 30 Hz model of the recordings loses ~150 of 2,205 drawn batters (Android) and ~93 of 1,313 (iOS), most in swings.
       // A rider that comes anyway is still drawn (the "f" handler), so a phone that rides on a receiver that never said fb
       // loses nothing more.
-      const ready = { t: "ready", scene: 1, pic: 1, card: 1, live: 1, setup: 1, whole: 1, predict: 1, shared: 1, inset: insetOff ? 0 : 1, steady: 1, refs: 1,
+      const ready = { t: "ready", scene: 1, pic: 1, card: 1, live: 1, setup: 1, whole: 1, predict: 1, shared: 1, inset: insetOff ? 0 : 1, steady: 1, refs: 1, ground: 1,
         held: options.heldKeep || 0, cards: options.heldCards ? options.heldCards() : [], screen: screenPixels(), version: VERSION, ua: navigator.userAgent, have };
       // A weak dongle: the phone sends frames and live batters at its pace.
       if (plan.weak) ready.weak = 1;
@@ -3628,6 +3712,21 @@
           wantRehearsal();
           if (readyToAnswer) answerHello(); else pendingHello = true;
           break;
+        case "ground": {
+          // Receiver 124 (Dec 1 2026, tq4bat9z: Android 27628 on the Living Room TV, Thunder Basin chosen in the Locker
+          // after the cast's hello named another ground: the first ball's live plate and whole ground drew missing, 22 and
+          // 6 draws, "First ball had stadium setup during fielding, rest was good"): a phone names the coming game's
+          // ground again when it changes after its hello, and its pictures preload as the hello's would. Older receivers
+          // ignore the message (no `default` work); a phone sends it whatever the receiver says.
+          if (!hasHello) break;
+          const ground = groundKey(message.ground);
+          const views = Array.isArray(message.views) ? message.views : null;
+          if (ground === helloGround && JSON.stringify(views) === JSON.stringify(helloViews)) break;
+          helloGround = ground;
+          helloViews = views;
+          preloadBundled(helloKit, helloGround, helloViews);
+          break;
+        }
         case "ping":
           send({ t: "pong", i: message.i, r: performance.now() });
           break;
@@ -3812,6 +3911,7 @@
     function release() {
       if (released) return;
       released = true;
+      pictureLoadGeneration += 1;
       hasHello = false;
       if (window.RallycadeDye) window.RallycadeDye.release();
       on = false;
@@ -3912,7 +4012,7 @@
 
     return { NAMESPACE, handle, report, setOn, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
-      pictures, counters, tune, setTune, warmed, staticLayer, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
+      pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).
       get rehearsal() { return { draws: rehearsal.draws, wanted: rehearsal.wanted, own: rehearsal.own, startedAt: rehearsal.startedAt, askedAt: rehearsal.askedAt }; },
       // Receiver 111: how warm the stadium's drawing is, and whether this stadium came on cold.

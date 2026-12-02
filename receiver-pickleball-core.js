@@ -35,9 +35,30 @@
   // banner and callout take the share of the screen they take on the phone
   // (as TVPickleballView's hudScale on an AirPlay TV).
   const HUD_STAGE = { width: 440 * 16 / 9, height: 440 };
+  // Every court by its wire number (the "P" op's seventh value; shared/pickleball/tv-courts.json, the Locker's court row):
+  // its pictures' names before "Wide.webp" / "Tall.webp" in pickleball/. 0 the classic court (PickleballCourt.webp), 1
+  // Night Court; a number past the list (a newer phone's court) draws the classic court. Since Dec 1 2026 each venue's
+  // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
+  const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
+    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+  function courtFile(court, tall) {
+    return court >= 1 && court < COURTS.length ? COURTS[court] + (tall ? "Tall.webp" : "Wide.webp")
+      : (tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp");
+  }
   // 2 (receiver 78): play with friends: the players' names, sheets in each player's kit, and the split screen.
   const VERSION = 2;
   const BALL = { light: [245, 255, 140], body: [219, 240, 51], dark: [153, 173, 20] };
+  const BALL_SPRITES = { ids: ["optic", "orange", "indoor", "tournament", "silent"], columns: 6, rows: 4, tile: 128 };
+  const BALL_LOOKS = [
+    BALL,
+    { light: [255, 222, 122], body: [255, 152, 43], dark: [186, 74, 13] },
+    { light: [255, 179, 115], body: [238, 116, 36], dark: [158, 51, 10] },
+    { light: [234, 255, 131], body: [186, 245, 51], dark: [111, 169, 27] },
+    { light: [255, 238, 147], body: [255, 205, 50], dark: [196, 138, 19] },
+    { light: [228, 202, 255], body: [150, 122, 224], dark: [66, 41, 109] },
+    { light: [246, 255, 154], body: [210, 234, 66], dark: [121, 136, 21] },
+    { light: [255, 228, 164], body: [255, 151, 64], dark: [167, 74, 20] },
+  ];
   const FLASH = [255, 245, 199];
   // Frames further apart than this are never blended (a pause, a redraw).
   const MAX_BLEND_GAP = 160;
@@ -62,12 +83,15 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1 };
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
       case "B": return { kind: "B", cx: n(op[1]), cy: n(op[2]), r: n(op[3]), sx: n(op[4]), sy: n(op[5]), sw: n(op[6]), sh: n(op[7]),
-        sa: op[8] / 1000, tw: n(op[9]), trail: op.length >= 12 ? { x: n(op[10]), y: n(op[11]) } : null };
+        sa: op[8] / 1000, tw: n(op[9]), trail: op.length >= 12 && op[10] !== null ? { x: n(op[10]), y: n(op[11]) } : null,
+        ...(op[12] === 1 ? { orange: true } : (op[12] >= 2 && op[12] <= 7 && Number.isInteger(op[12])) ? { look: op[12] } : {}),
+        ...(Number.isInteger(op[13]) && op[13] >= 0 && op[13] < BALL_SPRITES.columns * BALL_SPRITES.rows &&
+            BALL_SPRITES.ids[op[12]] ? { spriteFrame: op[13] } : {}) };
       case "N": {
         const band = [];
         for (let i = 6; i + 1 < op.length; i += 2) band.push({ x: n(op[i]), y: n(op[i + 1]) });
@@ -97,7 +121,7 @@
   function opShape(op) {
     if (!Array.isArray(op)) return "";
     if (op[0] === "p") return "p" + op[1] + "/" + op[2] + "/" + op[12];
-    if (op[0] === "B") return "B" + op.length;
+    if (op[0] === "B") return "B" + op.length + "/" + (op[12] ?? 0);
     if (op[0] === "N") return "N" + op.length;
     return op[0];
   }
@@ -113,7 +137,8 @@
       if (opShape(x) !== opShape(y)) { out[i] = x; continue; }
       const op = x.slice();
       for (let j = 1; j < x.length; j += 1) {
-        if (typeof x[j] === "number" && typeof y[j] === "number" && !(x[0] === "p" && (j === 2 || j === 12))) op[j] = x[j] + (y[j] - x[j]) * u;
+        const discrete = (x[0] === "p" && (j === 2 || j === 12)) || (x[0] === "B" && j >= 12) || (x[0] === "P" && j >= 5);
+        if (!discrete && typeof x[j] === "number" && typeof y[j] === "number") op[j] = x[j] + (y[j] - x[j]) * u;
       }
       out[i] = op;
     }
@@ -284,10 +309,50 @@
   // `picture(sheet)` answers {image, scale} (scale: the file's pixels per
   // phone sheet pixel) or null; `plate` the court photograph (an image) or
   // null. `withPlate` false leaves the "P" op to a layer under the canvas.
+  // The courts with weather (iOS StadiumWeather, Android core StadiumWeather): rain on Monsoon Lights (4) and Thunder
+  // Basin (9), snow on Snowy Mountain (5), dust on Sandstorm Canyon (8). Ice Cavern's frost and sparkle are in its picture.
+  const WEATHER_COURTS = [4, 5, 8, 9];
+  // Where a "P" op's weather draws (stage points), or null: its plate and the streaks' reach past it (a stroke runs
+  // 0.042 of the plate's height right and 0.018 down from its head, its round cap half a line width more).
+  // Dec 1 2026 (the owner on the Living Room TV's Ultra, Thunder Basin: "This is messed up on the tv. Phone is good"):
+  // the layered canvas cleared only where the players and the ball had been, so each frame's rain stayed on it and 30
+  // frames a second of streaks piled up into solid white columns over the whole court. The draw loop now clears this too.
+  function weatherBounds(op) {
+    if (!op || op.kind !== "P" || !WEATHER_COURTS.includes(op.court)) return null;
+    const reach = op.h * 0.05;
+    return { x: op.x - reach, y: op.y - reach, w: op.w + reach * 3, h: op.h + reach * 3 };
+  }
+  // `seconds` null draws no weather (a weak dongle, whose canvas repaints only where things moved).
+  function drawWeather(ctx, op, seconds) {
+    if (seconds === null || !WEATHER_COURTS.includes(op.court)) return;
+    const rain = op.court === 4 || op.court === 9, dust = op.court === 8;
+    const fraction = (value) => value - Math.floor(value);
+    const cycle = fraction(seconds / 24);
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let layer = 0; layer < 2; layer += 1) {
+      const count = rain ? 21 : 18;
+      const depth = layer === 0 ? .66 : 1;
+      ctx.lineWidth = Math.max(.5, op.h * (rain ? .0018 : .0035) * (layer === 0 ? .65 : 1));
+      ctx.strokeStyle = (dust ? "rgba(240,194,122," : "rgba(214,237,255,") + (layer === 0 ? .28 : .46) + ")";
+      ctx.beginPath();
+      for (let i = layer * count; i < (layer + 1) * count; i += 1) {
+        const rate = i % 3 + (rain ? 12 : 2);
+        const sway = rain ? 0 : .016 * Math.sin(2 * Math.PI * (3 * cycle + i * .41));
+        const x = op.x + op.w * fraction(i * .6180339887 + cycle * (dust ? 11 : 1) + sway);
+        const y = op.y + op.h * fraction(i * .754877666 + rate * cycle);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + depth * op.h * (dust ? .042 : rain ? .005 : .0004), y + depth * op.h * (dust ? .004 : rain ? .018 : .0007));
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Returns how many sprites it could not draw (pictures not loaded).
   // `tallPlate`: the tall photograph, for a "P" that names it and the "N" (its
   // net) after it.
-  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate) {
+  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0) {
     let missing = 0;
     let clipped = false;
     const widePlate = plate;
@@ -302,11 +367,12 @@
           clipped = true;
           break;
         case "P":
-          plate = op.tall ? (tallPlate || null) : widePlate;
+          plate = (op.court && venueSource && venueSource(op.court, op.tall)) || (op.tall ? ((op.night && nightTall) || tallPlate || null) : ((op.night && nightWide) || widePlate));
           if (withPlate) {
             if (plate) ctx.drawImage(plate, op.x, op.y, op.w, op.h);
             else { ctx.fillStyle = "rgb(26,77,153)"; ctx.fillRect(op.x, op.y, op.w, op.h); }
           }
+          drawWeather(ctx, op, weatherTime);
           break;
         case "S":
           ctx.fillStyle = rgba([0, 0, 0], op.a);
@@ -325,17 +391,26 @@
           break;
         }
         case "B": {
+          const palette = BALL_LOOKS[op.orange ? 1 : op.look] ?? BALL;
           ctx.fillStyle = rgba([0, 0, 0], op.sa);
           ellipse(ctx, op.sx, op.sy, op.sw, op.sh); ctx.fill();
           if (op.trail) {
             ctx.save();
-            ctx.strokeStyle = rgba(BALL.body, 0.35); ctx.lineWidth = op.tw; ctx.lineCap = "round";
+            ctx.strokeStyle = rgba(palette.body, 0.35); ctx.lineWidth = op.tw; ctx.lineCap = "round";
             ctx.beginPath(); ctx.moveTo(op.trail.x, op.trail.y); ctx.lineTo(op.cx, op.cy); ctx.stroke();
             ctx.restore();
           }
+          const frame = op.spriteFrame;
+          const atlas = op.r > 0 && frame !== undefined && ballAtlas?.(op.orange ? 1 : op.look ?? 0);
+          if (atlas) {
+            const { tile, columns } = BALL_SPRITES;
+            const x = frame % columns * tile, y = Math.floor(frame / columns) * tile;
+            ctx.drawImage(atlas, x, y, tile, tile, op.cx - op.r, op.cy - op.r, op.r * 2, op.r * 2);
+            break;
+          }
           const gx = op.cx - op.r * 0.35, gy = op.cy - op.r * 0.35;
           const gradient = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(0.01, op.r * 1.3));
-          gradient.addColorStop(0, rgba(BALL.light, 1)); gradient.addColorStop(0.5, rgba(BALL.body, 1)); gradient.addColorStop(1, rgba(BALL.dark, 1));
+          gradient.addColorStop(0, rgba(palette.light, 1)); gradient.addColorStop(0.5, rgba(palette.body, 1)); gradient.addColorStop(1, rgba(palette.dark, 1));
           ctx.fillStyle = gradient;
           ellipse(ctx, op.cx - op.r, op.cy - op.r, op.r * 2, op.r * 2); ctx.fill();
           break;
@@ -386,6 +461,29 @@
     if (!b || !b.tx) return undefined;
     return { text: String(b.tx), tone: TONES[b.tone] ? b.tone : "neutral", color: TONES[b.tone] || TONES.neutral,
       x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16 };
+  }
+
+  // Receiver 127 (Dec 1 2026, the owner's photo on build 458 / receiver 126): Crosswind Roof's "Paused" chip drew "Pause" over
+  // "d". The phone sizes the banner to its words in its own font (SF Rounded on an iPhone, the app's on Android) and sends that
+  // width; the TV draws them in Nunito, which runs wider, and the card's 1 px border took 2 px more than the phone's chrome.
+  // `overflow-wrap: anywhere` then split the word. Now the card is as wide as its words on the TV (never narrower than the
+  // phone's width, never wider than its widest banner, at least the phone's), a word never splits, and it keeps the edge the
+  // phone placed it against: the right edge under the controls, the left edge, or (a split screen's half) its centre.
+  const BANNER_MAX = 340, BANNER_EDGE = 40;
+  function bannerBox(b, stageWidth) {
+    const width = Math.max(0, Number(b.width) || 0), x = Number(b.x) || 0, stage = Number(stageWidth) || HUD_STAGE.width;
+    const box = { minWidth: width, maxWidth: Math.max(width, BANNER_MAX + 20), top: Number(b.y) || 0 };
+    const right = stage - (x + width);
+    if (right <= BANNER_EDGE) return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
+    if (x <= BANNER_EDGE) return Object.assign(box, { anchor: "left", left: x });
+    return Object.assign(box, { anchor: "centre", centre: x + width / 2 });
+  }
+
+  // The banner's left edge once drawn `drawn` wide: against its anchor, never off the stage.
+  function bannerLeft(box, drawn, stageWidth) {
+    const stage = Number(stageWidth) || HUD_STAGE.width, width = Math.max(0, Number(drawn) || 0);
+    const left = box.anchor === "right" ? stage - box.right - width : box.anchor === "centre" ? box.centre - width / 2 : box.left;
+    return Math.max(0, Math.min(stage - width, left));
   }
 
   function calloutView(c, t) {
@@ -457,6 +555,12 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
+    for (const finish of ["Pearl", "Prism"]) {
+      if (text.length > finish.length && text.endsWith(finish)) return text.slice(0, -finish.length);
+    }
+    if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
+    if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
+    if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
     return text.length > PADDLE_SUFFIX.length && text.endsWith(PADDLE_SUFFIX) ? text.slice(0, -PADDLE_SUFFIX.length) : text;
   }
 
@@ -500,8 +604,8 @@
   }
 
   return {
-    STAGE, HUD_STAGE, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL,
+    STAGE, HUD_STAGE, COURTS, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
 });
