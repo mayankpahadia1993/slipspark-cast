@@ -1988,7 +1988,7 @@
     // Receiver 112: `runs: 0` draws a batter whose hands follow the player's every piece every draw (no liveRuns), as
     // receiver 111 did. `layers: ...` is taken; `evict: 0` keeps every photo's GPU layer for the page's life (receiver 111).
     const TUNED = Object.freeze({ blur: "shadow", layers: "bounded", cover: "clip", bitmaps: 0, shade: "thirds", blend: 1, cache: 1, photo: "layer", opaque: 0,
-      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1, under: 1 });
+      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1, under: 1, state: 1, pan: 1 });
     // A weak dongle (core.isWeakDongle): no redraw only to blend between
     // frames (each draw costs it ~30 ms of its page's thread) and glows
     // drawn plain, never blurred.
@@ -2087,6 +2087,16 @@
       clipTo(c, frame, clipRef, scale);
       c.globalAlpha = Math.max(0, Math.min(1, alpha / 1000));
       c.globalCompositeOperation = blend || "source-over";
+    }
+
+    // Receiver 128 (`state`, bench `x.state: 0` as before): a plain command without a clip sets its opacity and blending
+    // without saving the canvas's state and putting it back (two of a command's few canvas calls, and a copy of the
+    // state each; every command sets its own transform, opacity, blending, colour and line). Returns whether it saved.
+    function enter(c, frame, alpha, blend, clipRef, scale) {
+      if (!tune.state || (clipRef >= 0 && frame.cl[clipRef])) { begin(c, frame, alpha, blend, clipRef, scale); return true; }
+      c.globalAlpha = Math.max(0, Math.min(1, alpha / 1000));
+      c.globalCompositeOperation = blend || "source-over";
+      return false;
     }
 
     function shading(c, value, multiply) {
@@ -2189,7 +2199,7 @@
       const blend = o && o.blend != null ? o.blend : op[2];
       if (kind === "f" || kind === "s") {
         const multiply = o && o.multiply !== undefined ? o.multiply : filtersOf(frame, kind === "f" ? op[7] : op[9]).multiply;
-        begin(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : kind === "f" ? op[8] : op[10], scale);
+        const saved = enter(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : kind === "f" ? op[8] : op[10], scale);
         c.setTransform(scale, 0, 0, scale, 0, 0);
         c.beginPath();
         core.tracePath(c, op[3], op[4]);
@@ -2201,7 +2211,7 @@
           c.strokeStyle = shading(c, op[5], multiply);
           c.stroke();
         }
-        c.restore();
+        if (saved) c.restore();
         return;
       }
       if (kind === "i") {
@@ -2210,14 +2220,14 @@
         // The bowler's-end batter in his kit (receiver 73): his frame dyed once for the look.
         if ((op[7] || op[8]) && drawn.cut) drawn = dress(drawn, op[7] || "", op[8] || "") || drawn;
         const multiply = o && o.multiply !== undefined ? o.multiply : filtersOf(frame, op[5]).multiply;
-        begin(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : op[6], scale);
+        const saved = enter(c, frame, alpha, blend, o && o.clipRef != null ? o.clipRef : op[6], scale);
         if (multiply) c.globalAlpha *= Math.max(0, Math.min(1, multiply[3] / 1000));
         const m = op[4];
         c.setTransform(scale * m[0] / 10000, scale * m[1] / 10000, scale * m[2] / 10000, scale * m[3] / 10000,
           scale * m[4] / 10, scale * m[5] / 10);
         if (multiply) c.drawImage(tint(drawn, multiply), 0, 0, drawn.size.width, drawn.size.height);
         else drawPicture(c, drawn);
-        c.restore();
+        if (saved) c.restore();
       }
     }
 
@@ -2383,7 +2393,10 @@
         photoPending = cover >= 0 && !layered && !inCanvas;
         framePhoto = cover >= 0;
       }
-      const rest = drawStatic(frame, from, drawn);
+      // Receiver 128: with the camera moving (the photo under everything drawn elsewhere than the draw before), no static
+      // layer at all (cameraMoved).
+      const panning = !rehearsing && cover >= 0 && cameraMoved(frame.o[cover]);
+      const rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
@@ -2678,7 +2691,29 @@
       lastStaticKeys = null;
       lastCandidateKey = null;
       if (staticLayer.canvas) { try { staticLayer.canvas.width = 0; staticLayer.canvas.height = 0; } catch (error) { /* gone */ } staticLayer.canvas = null; }
+      panPhoto = null;
       dropLiveLayer();
+    }
+
+    // Receiver 128 (`pan`, bench `x.pan: 0` as before): while the camera moves, every command moves on the stage, so the
+    // static layer finds nothing to hold, yet it wrote out each of a blended draw's ~60 commands as text, worked out
+    // their bounds and looked for a layer every draw (receiver 113's profile of the Ultra: the static layer 3.1 ms of an
+    // 8.6 ms draw). Those draws skip it; the draw after the camera stops starts it afresh.
+    let panPhoto = null;
+    const sameMatrix = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4] && a[5] === b[5];
+    function cameraMoved(photo) {
+      const was = panPhoto;
+      const m = photo[4];
+      panPhoto = { key: photo[3], m: Array.isArray(m) ? m.slice() : null };
+      return !!(was && was.key === photo[3] && was.m && panPhoto.m && !sameMatrix(was.m, panPhoto.m));
+    }
+    // Draws since the page loaded that skipped it (`panned` in stats, as `cached` counts the layer's hits).
+    let pannedDraws = 0;
+    function skipStatic(frame, from) {
+      pannedDraws += 1;
+      lastStaticKeys = null;
+      lastCandidateKey = null;
+      return { frame, from };
     }
 
     // MARK: Live batter layer (receiver 105, Nov 20 2026)
@@ -3394,7 +3429,7 @@
           drawSlow: counters.drawMs.filter((ms) => ms >= 50).length,
           dressMax: Number(counters.dressMax.toFixed(1)), dressed: counters.dressed,
           dressReadMax: Number(counters.dressReadMax.toFixed(1)), dressDyeMax: Number(counters.dressDyeMax.toFixed(1)),
-          missing: counters.missing, images: images.size, layers: backdropLayers.size, warmed: warmed.size, cached: staticLayer.hits, rebuilt: staticLayer.built, batter: liveLayer.hits, batterRuns: liveRuns.hits, bitmaps: bitmaps.size, queue: timeline.length,
+          missing: counters.missing, images: images.size, layers: backdropLayers.size, warmed: warmed.size, cached: staticLayer.hits, rebuilt: staticLayer.built, panned: pannedDraws, batter: liveLayer.hits, batterRuns: liveRuns.hits, bitmaps: bitmaps.size, queue: timeline.length,
           // How glows are blurred (receiver 57): as shadows, or in small canvases.
           glow: tune.blur === "filter" ? "filter" : tune.blur === "off" ? "off" : castsOffstageShadows() ? "shadow" : "scratch",
           synced: clock.synced ? 1 : 0, w: canvas.width, canvas: plan.why, weak: plan.weak ? 1 : 0, light: plan.light ? 1 : 0,
@@ -3977,7 +4012,7 @@
 
     return { NAMESPACE, handle, report, setOn, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
-      pictures, counters, tune, setTune, warmed, staticLayer, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
+      pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).
       get rehearsal() { return { draws: rehearsal.draws, wanted: rehearsal.wanted, own: rehearsal.own, startedAt: rehearsal.startedAt, askedAt: rehearsal.askedAt }; },
       // Receiver 111: how warm the stadium's drawing is, and whether this stadium came on cold.
