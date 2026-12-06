@@ -36,7 +36,10 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 128;
+  // Receiver 129 (Dec 5 2026, the owner: "make sure full screen is being used nicely"): Doubles' plate, the tall plate
+  // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
+  // The hello's `dbl: 1` says this TV has it.
+  const RECEIVER_VERSION = 129;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1083,6 +1086,8 @@
               paddle: 1, locker: 3 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             if (splitScreen && splitScreen.layer) ready.ss = 1;
+            // Receiver 129: Doubles' plate (core DOUBLES_COURT).
+            ready.dbl = 1;
             if (weak) ready.weak = 1;
             send(ready);
           }

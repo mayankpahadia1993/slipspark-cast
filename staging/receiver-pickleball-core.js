@@ -41,7 +41,11 @@
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
     "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+  // (Receiver 129) Doubles' plate: the tall plate widened to 16:9, the whole court and its four players. A "P" whose sixth
+  // value is 2 draws it, as this court number (never a phone's: the court list ends long before it).
+  const DOUBLES_COURT = 100;
   function courtFile(court, tall) {
+    if (court === DOUBLES_COURT) return "PickleballCourtDoubles.webp";
     return court >= 1 && court < COURTS.length ? COURTS[court] + (tall ? "Tall.webp" : "Wide.webp")
       : (tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp");
   }
@@ -83,7 +87,8 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : {}) };
+      // (Receiver 129) a sixth value 2: Doubles' plate (DOUBLES_COURT).
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : op[5] === 2 ? { court: DOUBLES_COURT } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
@@ -604,7 +609,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
