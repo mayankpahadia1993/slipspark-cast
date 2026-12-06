@@ -85,6 +85,11 @@
     const weakDongle = options.weak !== undefined ? !!options.weak
       : !!(sceneCore && sceneCore.isWeakDongle && typeof navigator !== "undefined" && sceneCore.isWeakDongle(navigator.userAgent));
     let weak = weakDongle, opaque = false;
+    // Receiver 129: a Chromecast dongle (CrKey on Linux) draws Side by Side in the weak plan (core.weakPlan); the last
+    // hello's `x.weak` (a bench's), when it said one, decides instead.
+    const linuxDongle = !!(sceneCore && typeof navigator !== "undefined" && ((sceneCore.isWeakDongle && sceneCore.isWeakDongle(navigator.userAgent))
+      || (sceneCore.isLightDongle && sceneCore.isLightDongle(navigator.userAgent))));
+    let helloWeak = null;
     function opaqueContext(target) {
       const context = target.getContext("2d", { alpha: false });
       opaque = true;
@@ -971,6 +976,8 @@
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
       if (message.ready) readyWords = message.ready;
+      // Receiver 129: each setup chooses the plan its match draws in (Side by Side on a Chromecast dongle: the weak one).
+      if (next === "ready" && view !== "match") setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, !!(message.ready && message.ready.split === 1)));
       if (message.result) resultWords = message.result;
       if (next === "match" && view !== "match") {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset); drawn = false; lastDrawn = null;
@@ -1075,7 +1082,8 @@
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
           if (chip) chip.hidden = !debug;
           // Receiver 106: the TV's own plan, or the bench's `x.weak` (1: draw as a 32-bit Chromecast does; 0: not).
-          setWeak(message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : weakDongle);
+          helloWeak = message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : null;
+          setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, false));
           // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did.
           farSmall = !(message.x && typeof message.x === "object" && message.x.far === 0);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);

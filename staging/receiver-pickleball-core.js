@@ -41,6 +41,15 @@
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
     "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+  // (Receiver 129) Side by Side on a Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) draws in the weak
+  // plan: one opaque canvas that draws the two half courts' photographs itself. With the photographs as layers of their
+  // own the Guest Room TV's Ultra drew a 90-second Side by Side stream at 25.7 a second (19.2 at worst, the 90th-percentile
+  // gap up to 108 ms; Dec 5 2026), in the weak plan at 30.0 (24.8, 43 ms); one court (Quick Match, Doubles) keeps 29.5-30
+  // either way. The phone's ready card says `split: 1` for Side by Side; a hello's `x.weak` (benches) still decides.
+  function weakPlan(helloWeak, weakDongle, linuxDongle, split) {
+    if (helloWeak === true || helloWeak === false) return helloWeak;
+    return !!weakDongle || (!!split && !!linuxDongle);
+  }
   // (Receiver 129) Doubles' plate: the tall plate widened to 16:9, the whole court and its four players. A "P" whose sixth
   // value is 2 draws it, as this court number (never a phone's: the court list ends long before it).
   const DOUBLES_COURT = 100;
@@ -609,7 +618,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
