@@ -89,6 +89,41 @@
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
 
   const KINDS = new Set(["P", "S", "p", "B", "N", "F", "R", "V"]);
+  // (Dec 6 2026, the owner: ship to production "without Pickleball Doubles and Side by Side") Side by Side and Doubles each
+  // behind its server switch (features.pickleballSideBySide, features.pickleballDoubles), which the phone's hello passes on
+  // as `modes: { sbs, dbl }` (1 on, 0 off). A mode the phone says is off is refused here too: the ready card says the TV
+  // has no split screen (`ss`) or Doubles plate (`dbl`), and its frames, ready and result cards are not drawn. A hello
+  // without `modes` (phones before it) leaves both as they were.
+  function modesAllowed(modes) {
+    const m = modes && typeof modes === "object" ? modes : {};
+    return { sideBySide: m.sbs !== 0, doubles: m.dbl !== 0 };
+  }
+  // Whether a frame ("f") may be drawn: no split screen ("V" ops, the HUD's `sp`) with Side by Side off, no Doubles plate
+  // (a "P" whose sixth value is 2, the HUD's DOUBLES) with Doubles off.
+  function frameAllowed(frame, allowed) {
+    if (!allowed || (allowed.sideBySide && allowed.doubles)) return true;
+    const ops = frame && Array.isArray(frame.o) ? frame.o : [];
+    const hud = frame && frame.h && typeof frame.h === "object" ? frame.h : null;
+    if (!allowed.sideBySide && (ops.some((op) => Array.isArray(op) && op[0] === "V") || (hud && hud.sp === 1))) return false;
+    if (!allowed.doubles && (ops.some((op) => Array.isArray(op) && op[0] === "P" && op[5] === 2) || (hud && hud.lt === "DOUBLES"))) return false;
+    return true;
+  }
+  // Whether a view message's cards may show: Side by Side's ready card says `split: 1`; Doubles' cards' eyebrows name it.
+  function viewAllowed(message, allowed) {
+    if (!allowed || (allowed.sideBySide && allowed.doubles)) return true;
+    const cards = [message && message.ready, message && message.result].filter((c) => c && typeof c === "object");
+    if (!allowed.sideBySide && cards.some((c) => c.split === 1)) return false;
+    if (!allowed.doubles && cards.some((c) => /\bDOUBLES\b/.test(String(c.eyebrow || "")))) return false;
+    return true;
+  }
+  // A view message through the gate, `refused` carried from the last: a refused mode's ready card keeps its match view off
+  // too (a match view carries no card to tell), until a card that is allowed (or none: "off") comes.
+  function viewGate(message, allowed, refused) {
+    const v = message && message.v;
+    if (!viewAllowed(message, allowed)) return { show: false, refused: true };
+    if (refused && v === "match") return { show: false, refused: true };
+    return { show: true, refused: refused && v !== "ready" && v !== "off" && v !== "result" };
+  }
   const n = (v) => Number(v) / 10;
 
   // A wire op as drawing values (stage points, 0–1 opacities).
@@ -618,7 +653,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };

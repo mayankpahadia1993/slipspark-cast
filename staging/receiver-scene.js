@@ -636,6 +636,9 @@
       }
       if (/^stadium-/.test(key)) return 0;
       if (/^stroke-/.test(key)) return 1;
+      // Decode the rotating views with the bowling action, after the inset and
+      // its kit masks get their slots and before startup rehearsal finishes.
+      if (/^batting-/.test(key)) return 3;
       if (preloadKit && key.indexOf("kit-" + preloadKit + "-") === 0) return 1;
       if (helloPieces.has(key)) return 1;
       if (/^bowler-11-/.test(key)) return 2;
@@ -2126,7 +2129,70 @@
     // is for (the key's size), not the file's, so a sharper file is drawn in
     // the same place. A decoded bitmap is drawn when there is one. Null while
     // nothing can be drawn.
+    // Each receiver shares the compact page across the innings. A larger
+    // receiver can keep one detailed take too. The phone never streams pixels.
+    const filmPictures = new Map();
+    const filmErrors = new Set();
+    // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
+    // action until release, including across long innings and rematches.
+    const filmURLs = new Map();
+    let filmStarted = false, filmReady = null, filmDetail = null, filmLoading = null;
+
+    function filmChanged() {
+      artEpoch += 1;
+      if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
+      needsRedraw = true;
+    }
+
+    function filmPicture(shot, tick) {
+      const generation = pictureLoadGeneration;
+      if (!filmStarted && !released) {
+        filmStarted = true;
+        Promise.all([
+          fetch("batting-v2/index.json").then(response => response.ok ? response.json() : null),
+          keptURL("batting-v2/ready.webp").then(url => loadImage(url))
+        ]).then(([book, image]) => {
+          if (released || generation !== pictureLoadGeneration || !book || book.version !== 2 || !book.clips) return;
+          filmReady = { clips: book.clips, image };
+          filmChanged();
+        }).catch(() => {}); // The original drawing remains usable on a missing pack.
+      }
+      if (!filmReady || !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return null;
+      const clip = filmReady.clips[shot];
+      const detailed = filmDetail && filmDetail.shot === shot;
+      if (!detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
+        filmLoading = shot;
+        if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL("batting-v2/" + shot + ".webp"));
+        filmURLs.get(shot).then(url => loadImage(url)).then(image => {
+          if (released || generation !== pictureLoadGeneration) return;
+          filmDetail = { shot, image };
+          filmLoading = null;
+          filmChanged();
+        }).catch(() => {
+          if (generation === pictureLoadGeneration) { filmErrors.add(shot); filmLoading = null; }
+        });
+      }
+      const image = detailed ? filmDetail.image : filmReady.image;
+      const rows = clip && (detailed ? clip.frames : clip.ready);
+      if (!Array.isArray(rows) || !rows.length) return null;
+      let lo = 0, hi = rows.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (rows[mid][0] < tick) lo = mid;
+        else hi = mid;
+      }
+      const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
+      if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
+          row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
+      const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
+      const size = { width: row[3], height: row[4] };
+      const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+      filmPictures.set(key, { key, image, size, cut });
+      return { key, row };
+    }
+
     function pictureFor(key) {
+      if (filmPictures.has(key)) return filmPictures.get(key);
       if (!rehearsing && selectedPictures && selectedPictures.has(key)) {
         const chosen = selectedPictures.get(key), image = images.get(chosen);
         if (image) return drawable(chosen, image, sizes.get(chosen));
@@ -2187,6 +2253,7 @@
     }
 
     function pictureSize(key) {
+      if (filmPictures.has(key)) return filmPictures.get(key).size;
       const picture = pictures.get(key);
       return sizes.get(key) || (picture ? { width: picture.width, height: picture.height } : core.pictureSize(key));
     }
@@ -2358,6 +2425,9 @@
     }
 
     function drawFrame(frame, batter) {
+      filmPictures.clear();
+      frame = core.resolveBatting(frame, filmPicture);
+      const liveBatter = core.resolveBatting(batter === undefined ? live.current : batter, filmPicture);
       const started = performance.now();
       if (!rehearsing) { drawDyed = new Set(); drawPlainLook = new Set(); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2400,7 +2470,7 @@
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
-        live: batter === undefined ? live.current : batter, cacheLive: !rehearsing }, 0, drawn);
+        live: liveBatter, cacheLive: !rehearsing }, 0, drawn);
       if (tune.shade === "canvas") drawShade();
       if (rehearsing) return;
       // Receiver 90: a dyed piece it couldn't draw, or dyed and photographed pieces together: the whole batter in the
@@ -3912,6 +3982,11 @@
       if (released) return;
       released = true;
       pictureLoadGeneration += 1;
+      filmStarted = false;
+      filmReady = filmLoading = filmDetail = null;
+      filmPictures.clear();
+      filmErrors.clear();
+      filmURLs.clear();
       hasHello = false;
       if (window.RallycadeDye) window.RallycadeDye.release();
       on = false;

@@ -39,7 +39,8 @@
   // Receiver 129 (Dec 5 2026, the owner: "make sure full screen is being used nicely"): Doubles' plate, the tall plate
   // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
   // The hello's `dbl: 1` says this TV has it.
-  const RECEIVER_VERSION = 129;
+  // Receiver 130 adds the optional filmed cricket batter.
+  const RECEIVER_VERSION = 130;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -90,6 +91,9 @@
     const linuxDongle = !!(sceneCore && typeof navigator !== "undefined" && ((sceneCore.isWeakDongle && sceneCore.isWeakDongle(navigator.userAgent))
       || (sceneCore.isLightDongle && sceneCore.isLightDongle(navigator.userAgent))));
     let helloWeak = null;
+    // Side by Side and Doubles as the phone's hello says (core.modesAllowed): a mode switched off is never drawn.
+    let modes = core.modesAllowed(null);
+    let modeRefused = false;
     function opaqueContext(target) {
       const context = target.getContext("2d", { alpha: false });
       opaque = true;
@@ -1087,15 +1091,17 @@
           // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did.
           farSmall = !(message.x && typeof message.x === "object" && message.x.far === 0);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
+          modes = core.modesAllowed(message.modes); modeRefused = false;
           preloadWhenWanted(message.look, message.sheets);
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
               paddle: 1, locker: 3 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
-            if (splitScreen && splitScreen.layer) ready.ss = 1;
-            // Receiver 129: Doubles' plate (core DOUBLES_COURT).
-            ready.dbl = 1;
+            // Not while the phone says Side by Side is off (core.modesAllowed).
+            if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
+            // Receiver 129: Doubles' plate (core DOUBLES_COURT), not while the phone says Doubles is off.
+            if (modes.doubles) ready.dbl = 1;
             if (weak) ready.weak = 1;
             send(ready);
           }
@@ -1107,12 +1113,20 @@
           if (Number.isFinite(Number(message.o))) { clockOffset = Number(message.o); playout.setOffset(clockOffset); }
           break;
         case "view":
+          // A Side by Side or Doubles card with that mode off, and its match after it: nothing shows (core.viewGate).
+          {
+            const gate = core.viewGate(message, modes, modeRefused);
+            modeRefused = gate.refused;
+            if (!gate.show) { setView({ v: "off" }); break; }
+          }
           setView(message);
           if ((message.look && message.look !== look) || (Array.isArray(message.sheets) && message.sheets.join() !== named.join())) {
             preloadWhenWanted(message.look || look, message.sheets);
           }
           break;
         case "f": {
+          // A split-screen or Doubles frame with that mode off is never drawn (core.frameAllowed).
+          if (modeRefused || !core.frameAllowed(message, modes)) return;
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {

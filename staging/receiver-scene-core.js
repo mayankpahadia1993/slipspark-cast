@@ -13,7 +13,7 @@
   const STAGE = { width: 1280, height: 720 };
   // "B" marks where the live batter goes (receiver 51): the phone draws the
   // frame ahead but the batter for now, in its own message ("b").
-  const OPS = new Set(["f", "s", "i", "t", "L", "l", "B"]);
+  const OPS = new Set(["f", "s", "i", "t", "L", "l", "B", "A"]);
   // Fields that name things rather than measure them: never blended, and a
   // difference means the frames are not the same shapes.
   const DISCRETE = {
@@ -23,6 +23,7 @@
     t: [2, 3, 5, 6, 10],
     L: [2, 3, 4],
     l: [],
+    A: [2, 5],
     B: []
   };
   // Frames further apart than this are not blended: something happened between.
@@ -441,6 +442,41 @@
   // commands, `fl` filter lists, `cl` clip lists, `h` the HUD when it changed,
   // `p` when the camera saw the pose its batter follows (phone milliseconds;
   // build 157 on). A live batter ("b") has the same members but `h`.
+  // "A" is a filmed take followed by the sender's complete original drawing.
+  // Old receivers ignore the marker. Keep the original until this receiver
+  // can replace the group atomically, without mutating queued/reference frames.
+  function resolveBatting(frame, picture) {
+    if (!frame || !frame.o) return frame;
+    const start = frame.o.findIndex(op => op[0] === "A");
+    if (start < 0) return frame;
+    const ops = frame.o.slice(0, start);
+    for (let i = start; i < frame.o.length; i++) {
+      const op = frame.o[i];
+      if (op[0] !== "A") { ops.push(op); continue; }
+      const [, alpha, shot, tick, m, count] = op;
+      if (!Number.isInteger(count) || count < 0 || count > 80 || i + count >= frame.o.length ||
+          !Number.isFinite(alpha) || alpha < 0 || alpha > 1000 || typeof shot !== "string" || !/^[A-Za-z]{1,32}$/.test(shot) ||
+          !Number.isFinite(tick) || tick < 0 || tick > 2000 || !isArray(m) || m.length !== 6 || !m.every(Number.isFinite)) continue;
+      let valid = true;
+      for (let j = 1; j <= count; j++) {
+        const kind = frame.o[i+j][0];
+        if (kind !== "i" && kind !== "f" && kind !== "s") { valid = false; break; }
+      }
+      if (!valid) continue;
+      const entry = picture(shot, tick);
+      if (!entry) continue;
+      const r = entry.row, x = r[5]/10000, y = r[6]/10000;
+      const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
+      // Linear coefficients on the wire are ten-thousandths, translations tenths.
+      const transform = [m[0]*sx, m[1]*sx, m[2]*sy, m[3]*sy,
+        m[4] + (m[0]*x + m[2]*y)/1000, m[5] + (m[1]*x + m[3]*y)/1000];
+      ops.push(["i", alpha, 0, entry.key, transform, -1, -1]);
+      i += count;
+    }
+    // Discard cached bounds, shapes and picture runs belonging to the original.
+    return { s: frame.s, o: ops, fl: frame.fl, cl: frame.cl, h: frame.h, p: frame.p, ph: frame.ph };
+  }
+
   function normalizeFrame(raw) {
     if (!raw || typeof raw !== "object" || !Number.isFinite(Number(raw.s)) || !isArray(raw.o)) return null;
     const ops = [];
@@ -1597,7 +1633,7 @@
   }
 
   return {
-    isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
+    isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
     filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, dyeFrame, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
