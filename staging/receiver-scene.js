@@ -1805,6 +1805,11 @@
         report("kit", error);
         return null;
       }
+      rememberDressed(id, made);
+      return { image: made, size: drawn.size, key: id };
+    }
+
+    function rememberDressed(id, made) {
       dressed.set(id, made);
       while (dressed.size > MAX_DRESSED) {
         const oldest = dressed.keys().next().value;
@@ -1812,7 +1817,6 @@
         dressed.delete(oldest);
         try { gone.width = 0; gone.height = 0; } catch (error) { /* gone */ }
       }
-      return { image: made, size: drawn.size, key: id };
     }
 
     // MARK: Drawing
@@ -2144,7 +2148,52 @@
       needsRedraw = true;
     }
 
-    function filmPicture(shot, tick) {
+    // Read each gear atlas once. Its lifetime is the corresponding film
+    // page's. Plain Whites never load a mask or require a pixel readback.
+    function dressedFilm(page, name, key, cut, look, gear) {
+      const id = key + "|" + (look || "") + "|" + (gear || "");
+      const cached = dressed.get(id);
+      if (cached) return { key: id, image: cached };
+      if (!page.maskRequested) {
+        page.maskRequested = true;
+        const file = "batting-v2/" + name + "-gear.png";
+        if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
+        filmURLs.get(file).then(loadImage).then(image => {
+          if (released || (page !== filmReady && page !== filmDetail)) return;
+          if (image.naturalWidth !== page.image.naturalWidth || image.naturalHeight !== page.image.naturalHeight) return;
+          page.mask = readbackSource(image);
+          page.pixels = readbackSource(page.image);
+          filmChanged();
+        }).catch(error => report("gear", error));
+      }
+      if (!page.pixels) return null;
+      const made = document.createElement("canvas");
+      made.width = cut.width;
+      made.height = cut.height;
+      try {
+        const c = made.getContext("2d", { willReadFrequently: true });
+        const pixels = c.createImageData(cut.width, cut.height);
+        core.copyAtlasFrame(page.pixels, cut, pixels.data);
+        const mask = core.copyAtlasFrame(page.mask, cut, new Uint8ClampedArray(pixels.data.length));
+        const grip = look ? new Uint8ClampedArray(mask.length) : null;
+        for (let i = 0; i < mask.length; i += 4) {
+          if (mask[i+1] === 255 && mask[i+2] === 255) {
+            if (grip) grip[i+2] = 255;
+            mask[i+1] = mask[i+2] = 0;
+          }
+        }
+        core.dyeFrame(pixels.data, grip, look, mask, gear, cut.width);
+        c.putImageData(pixels, 0, 0);
+        rememberDressed(id, made);
+        return { key: id, image: made };
+      } catch (error) {
+        zeroCanvas(made);
+        report("gear", error);
+        return null;
+      }
+    }
+
+    function filmPicture(shot, tick, look, gear) {
       const generation = pictureLoadGeneration;
       if (!filmStarted && !released) {
         filmStarted = true;
@@ -2187,6 +2236,13 @@
       const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
       const size = { width: row[3], height: row[4] };
       const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+      if (look || gear) {
+        const worn = dressedFilm(detailed ? filmDetail : filmReady, detailed ? shot : "ready", key, cut, look, gear);
+        if (worn) {
+          filmPictures.set(worn.key, { ...worn, size });
+          return { key: worn.key, row };
+        }
+      }
       filmPictures.set(key, { key, image, size, cut });
       return { key, row };
     }

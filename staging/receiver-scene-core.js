@@ -463,7 +463,7 @@
         if (kind !== "i" && kind !== "f" && kind !== "s") { valid = false; break; }
       }
       if (!valid) continue;
-      const entry = picture(shot, tick);
+      const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]));
       if (!entry) continue;
       const r = entry.row, x = r[5]/10000, y = r[6]/10000;
       const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
