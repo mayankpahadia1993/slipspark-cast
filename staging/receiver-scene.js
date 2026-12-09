@@ -1482,7 +1482,10 @@
 
     // A frame arrives before it is due: its pictures can start loading now.
     function prefetch(frame) {
-      for (const op of frame.o) if (op[0] === "i") ensure(op[3]);
+      for (const op of frame.o) {
+        if (op[0] === "i") ensure(op[3]);
+        else if (op[0] === "A") prepareFilm();
+      }
     }
 
     // MARK: The batter's look, whole or not at all (receiver 84, Nov 11 2026)
@@ -2140,7 +2143,8 @@
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
     // action until release, including across long innings and rematches.
     const filmURLs = new Map();
-    let filmStarted = false, filmReady = null, filmDetail = null, filmLoading = null;
+    let filmPending = false, filmReady = null, filmDetail = null, filmLoading = null;
+    let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
 
     function filmChanged() {
       artEpoch += 1;
@@ -2193,19 +2197,34 @@
       }
     }
 
+    // Start on receipt of the first filmed batter, ahead of its draw. A
+    // transient failure must not lock a whole innings to the old pieces.
+    // Retry only while the sender still needs the take, never on a timer.
+    function prepareFilm() {
+      if (released || filmReady || filmPending || performance.now() < filmRetryAt) return;
+      const generation = pictureLoadGeneration;
+      filmPending = true;
+      const sheet = "batting-v2/ready.webp";
+      Promise.all([
+        fetch("batting-v2/index.json").then(response => response.ok ? response.json() : null),
+        filmFailures ? loadImage(sheet) : keptURL(sheet).then(url => loadImage(url))
+      ]).then(([book, image]) => {
+        if (released || generation !== pictureLoadGeneration) return;
+        if (!book || book.version !== 2 || !book.clips) throw new Error("Invalid batting index");
+        filmPending = false;
+        filmReady = { clips: book.clips, image };
+        filmChanged();
+      }).catch(() => {
+        if (released || generation !== pictureLoadGeneration) return;
+        filmPending = false;
+        filmRetryAt = performance.now() + Math.min(30000, 1000 * 2 ** filmFailures);
+        filmFailures++;
+      });
+    }
+
     function filmPicture(shot, tick, look, gear) {
       const generation = pictureLoadGeneration;
-      if (!filmStarted && !released) {
-        filmStarted = true;
-        Promise.all([
-          fetch("batting-v2/index.json").then(response => response.ok ? response.json() : null),
-          keptURL("batting-v2/ready.webp").then(url => loadImage(url))
-        ]).then(([book, image]) => {
-          if (released || generation !== pictureLoadGeneration || !book || book.version !== 2 || !book.clips) return;
-          filmReady = { clips: book.clips, image };
-          filmChanged();
-        }).catch(() => {}); // The original drawing remains usable on a missing pack.
-      }
+      if (!filmReady) prepareFilm();
       if (!filmReady || !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return null;
       const clip = filmReady.clips[shot];
       const detailed = filmDetail && filmDetail.shot === shot;
@@ -2233,6 +2252,7 @@
       const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
       if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
           row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
+      filmDraws++;
       const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
       const size = { width: row[3], height: row[4] };
       const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
@@ -3592,6 +3612,10 @@
         // The receiver's own files read from the TV and fetched this page (receiver 77, keptURL);
         // numbers, not a list: a phone's log writes each field on one line.
         if (keptDb) { stats.kept = keptCounts.read; stats.fetched = keptCounts.fetched; if (keptCounts.carried) stats.carried = keptCounts.carried; }
+        if (filmReady || filmPending || filmFailures) {
+          stats.film = filmDraws;
+          stats.filmFailures = filmFailures;
+        }
         if (steadyWatch.verdict) stats.steady = steadyWatch.verdict.fps;
         if (counters.pose.length) {
           stats.pose = Math.round(core.percentile(counters.pose, 0.5));
@@ -4038,7 +4062,8 @@
       if (released) return;
       released = true;
       pictureLoadGeneration += 1;
-      filmStarted = false;
+      filmPending = false;
+      filmRetryAt = filmFailures = filmDraws = 0;
       filmReady = filmLoading = filmDetail = null;
       filmPictures.clear();
       filmErrors.clear();

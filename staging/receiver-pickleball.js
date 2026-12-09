@@ -39,8 +39,8 @@
   // Receiver 129 (Dec 5 2026, the owner: "make sure full screen is being used nicely"): Doubles' plate, the tall plate
   // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
   // The hello's `dbl: 1` says this TV has it.
-  // Receiver 131 keeps the filmed cricket batter in the striker's gear.
-  const RECEIVER_VERSION = 131;
+  // Receiver 132 recovers a filmed cricket batter after a failed first load.
+  const RECEIVER_VERSION = 132;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
