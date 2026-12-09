@@ -285,6 +285,25 @@
   // sticker, then the grip, in the phones' order. The Creator kit's helmet
   // and bat are polished instead of tinted, and its helmet takes its `far`
   // stripes when the frame's `width` is given (optional: without it, none).
+  // The blue cloth channel selects a photographed garment swatch. Only the
+  // gear mask's cyan denotes grip. Keep alpha and independent Locker slots.
+  function filmClothing(rgba, cloth, gear, wardrobe, hasPads) {
+    for (let i = 0; i < cloth.length; i += 4) {
+      const id = cloth[i+2], swatch = wardrobe && wardrobe[id];
+      cloth[i+2] = 0;
+      if (hasPads && gear && !gear[i] && !gear[i+2]) gear[i+1] = (id >= 225 && id <= 232) || id === 241 ? 255 : 0;
+      if (swatch && !(hasPads && id >= 225 && id <= 232)) {
+        const light = (299*rgba[i] + 587*rgba[i+1] + 114*rgba[i+2]) / (1000*(swatch >>> 24));
+        for (let c=0; c<3; c++) rgba[i+c] = Math.round(light * ((swatch >>> (16-8*c)) & 255));
+        cloth[i] = cloth[i+1] = 0;
+      }
+      if (gear && gear[i+1] === 255 && gear[i+2] === 255) {
+        cloth[i+2] = 255;
+        gear[i+1] = gear[i+2] = 0;
+      }
+    }
+  }
+
   function dyeFrame(rgba, mask, look, gearMask, gear, width) {
     const [fabric, trim, grip] = look ? lookColours(look) : [null, null, null];
     const worn = gear && gearMask ? gearColours(gear) : { helmet: null, pads: null, bat: null };
@@ -464,7 +483,8 @@
         if (kind !== "i" && kind !== "f" && kind !== "s") { valid = false; break; }
       }
       if (!valid) continue;
-      const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]));
+      const style = ["alpine-puffer", "street-casual", "monsoon-shell"].includes(op[9]) ? op[9] : "";
+      const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]), style);
       if (!entry) continue;
       const r = entry.row, x = r[5]/10000, y = r[6]/10000;
       const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
@@ -1664,7 +1684,7 @@
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, dyeFrame, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, dyeFrame, filmClothing, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };

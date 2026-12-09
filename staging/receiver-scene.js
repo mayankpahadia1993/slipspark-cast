@@ -2152,25 +2152,41 @@
       needsRedraw = true;
     }
 
-    // Read each gear atlas once. Its lifetime is the corresponding film
-    // page's. Plain Whites never load a mask or require a pixel readback.
-    function dressedFilm(page, name, key, cut, look, gear) {
-      const id = key + "|" + (look || "") + "|" + (gear || "");
+    // Masks are fetched per sheet. A dresser can switch from Whites to a coloured
+    // striker while the same compact atlas is in memory.
+    function filmMask(page, name, kind) {
+      if (page[kind]) return page[kind];
+      const pending = kind + "Loading", retry = kind + "Retry";
+      if (page[pending] || performance.now() < (page[retry] || 0)) return null;
+      page[pending] = true;
+      const file = "batting-v2/" + name + "-" + kind + (kind === "kit" ? ".webp" : ".png");
+      if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
+      filmURLs.get(file).then(loadImage).then(image => {
+        if (released || (page !== filmReady && page !== filmDetail)) return;
+        if (image.naturalWidth !== page.image.naturalWidth || image.naturalHeight !== page.image.naturalHeight)
+          throw new Error("Mismatched batting mask");
+        page[kind] = readbackSource(image);
+        if (!page.pixels) page.pixels = readbackSource(page.image);
+        filmChanged();
+      }).catch(error => {
+        page[retry] = performance.now() + 3000;
+        filmURLs.delete(file);
+        report("gear", error);
+      }).finally(() => { page[pending] = false; });
+      return null;
+    }
+
+    function dressedFilm(page, name, key, cut, look, gear, style) {
+      const id = key + "|" + (look || "") + "|" + (gear || "") + "|" + style;
       const cached = dressed.get(id);
       if (cached) return { key: id, image: cached };
-      if (!page.maskRequested) {
-        page.maskRequested = true;
-        const file = "batting-v2/" + name + "-gear.png";
-        if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
-        filmURLs.get(file).then(loadImage).then(image => {
-          if (released || (page !== filmReady && page !== filmDetail)) return;
-          if (image.naturalWidth !== page.image.naturalWidth || image.naturalHeight !== page.image.naturalHeight) return;
-          page.mask = readbackSource(image);
-          page.pixels = readbackSource(page.image);
-          filmChanged();
-        }).catch(error => report("gear", error));
-      }
-      if (!page.pixels) return null;
+      const colours = look && core.lookColours(look);
+      const hasPads = gear && core.gearColours(gear).pads;
+      const needsCloth = !!(hasPads || (colours && (colours[0] || colours[1])));
+      const needsGear = !!(gear || (colours && colours[2]));
+      const clothes = needsCloth && filmMask(page, name, "kit");
+      const gearMap = needsGear && filmMask(page, name, "gear");
+      if ((needsCloth && !clothes) || (needsGear && !gearMap) || !page.pixels) return null;
       const made = document.createElement("canvas");
       made.width = cut.width;
       made.height = cut.height;
@@ -2178,15 +2194,12 @@
         const c = made.getContext("2d", { willReadFrequently: true });
         const pixels = c.createImageData(cut.width, cut.height);
         core.copyAtlasFrame(page.pixels, cut, pixels.data);
-        const mask = core.copyAtlasFrame(page.mask, cut, new Uint8ClampedArray(pixels.data.length));
-        const grip = look ? new Uint8ClampedArray(mask.length) : null;
-        for (let i = 0; i < mask.length; i += 4) {
-          if (mask[i+1] === 255 && mask[i+2] === 255) {
-            if (grip) grip[i+2] = 255;
-            mask[i+1] = mask[i+2] = 0;
-          }
-        }
-        core.dyeFrame(pixels.data, grip, look, mask, gear, cut.width);
+        const shares = new Uint8ClampedArray(pixels.data.length);
+        if (clothes) core.copyAtlasFrame(clothes, cut, shares);
+        const mask = gearMap ? core.copyAtlasFrame(gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
+        const wardrobe = style && filmReady.wardrobes && filmReady.wardrobes[style];
+        core.filmClothing(pixels.data, shares, mask, wardrobe, !!hasPads);
+        core.dyeFrame(pixels.data, shares, look, mask, gear, cut.width);
         c.putImageData(pixels, 0, 0);
         rememberDressed(id, made);
         return { key: id, image: made };
@@ -2212,7 +2225,7 @@
         if (released || generation !== pictureLoadGeneration) return;
         if (!book || book.version !== 2 || !book.clips) throw new Error("Invalid batting index");
         filmPending = false;
-        filmReady = { clips: book.clips, image };
+        filmReady = { clips: book.clips, wardrobes: book.wardrobes, image };
         filmChanged();
       }).catch(() => {
         if (released || generation !== pictureLoadGeneration) return;
@@ -2222,7 +2235,7 @@
       });
     }
 
-    function filmPicture(shot, tick, look, gear) {
+    function filmPicture(shot, tick, look, gear, style) {
       const generation = pictureLoadGeneration;
       if (!filmReady) prepareFilm();
       if (!filmReady || !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return null;
@@ -2240,31 +2253,35 @@
           if (generation === pictureLoadGeneration) { filmErrors.add(shot); filmLoading = null; }
         });
       }
-      const image = detailed ? filmDetail.image : filmReady.image;
-      const rows = clip && (detailed ? clip.frames : clip.ready);
-      if (!Array.isArray(rows) || !rows.length) return null;
-      let lo = 0, hi = rows.length - 1;
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (rows[mid][0] < tick) lo = mid;
-        else hi = mid;
-      }
-      const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
-      if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
-          row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
-      filmDraws++;
-      const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
-      const size = { width: row[3], height: row[4] };
-      const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
-      if (look || gear) {
-        const worn = dressedFilm(detailed ? filmDetail : filmReady, detailed ? shot : "ready", key, cut, look, gear);
-        if (worn) {
-          filmPictures.set(worn.key, { ...worn, size });
-          return { key: worn.key, row };
+      function frameFrom(detailed) {
+        const image = detailed ? filmDetail.image : filmReady.image;
+        const rows = clip && (detailed ? clip.frames : clip.ready);
+        if (!Array.isArray(rows) || !rows.length) return null;
+        let lo = 0, hi = rows.length - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (rows[mid][0] < tick) lo = mid;
+          else hi = mid;
         }
+        const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
+        if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
+            row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
+        filmDraws++;
+        const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
+        const size = { width: row[3], height: row[4] };
+        const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+        if (look || gear) {
+          const worn = dressedFilm(detailed ? filmDetail : filmReady, detailed ? shot : "ready", key, cut, look, gear, style);
+          if (worn) {
+            filmPictures.set(worn.key, { ...worn, size });
+            return { key: worn.key, row };
+          }
+          return null;
+        }
+        filmPictures.set(key, { key, image, size, cut });
+        return { key, row };
       }
-      filmPictures.set(key, { key, image, size, cut });
-      return { key, row };
+      return (detailed && frameFrom(true)) || frameFrom(false);
     }
 
     function pictureFor(key) {
