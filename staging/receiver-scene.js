@@ -1134,7 +1134,7 @@
     let senderUsesFilm = false;
     let wholeAt = 0;
     function noteWhole(missingBefore) {
-      if (wholeSent || !on || counters.missing !== missingBefore) return;
+      if (wholeSent || !on || guardWaitingForShots || counters.missing !== missingBefore) return;
       wholeSent = true;
       wholeAt = performance.now();
       send({ t: "whole" });
@@ -2149,6 +2149,8 @@
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
     // action until release, including across long innings and rematches.
     const filmURLs = new Map();
+    let guardPage = null, guardLoading = false, guardRetryAt = 0, guardDraws = 0;
+    let guardWaitingForShots = false;
     let filmPending = false, filmReady = null, filmDetail = null, filmLoading = null;
     let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
 
@@ -2156,6 +2158,25 @@
       artEpoch += 1;
       if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
       needsRedraw = true;
+    }
+
+    // The Ultra can keep the detailed opening pose without loading a full HD shot.
+    // All three layers decode together so Whites and equipped kits open in the same pose.
+    function prepareGuard() {
+      const pack = window.RallycadeBattingGuard;
+      if (!pack || released || guardPage || guardLoading || performance.now() < guardRetryAt) return;
+      const generation = pictureLoadGeneration;
+      guardLoading = true;
+      Promise.all([pack.image, pack.kit, pack.gear].map(url => loadImage(url))).then(([image, kit, gear]) => {
+        if (released || generation !== pictureLoadGeneration) return;
+        if (![kit, gear].every(layer => layer.naturalWidth === image.naturalWidth && layer.naturalHeight === image.naturalHeight))
+          throw new Error("Mismatched batting guard layers");
+        guardPage = { image, pixels: readbackSource(image), kit: readbackSource(kit), gear: readbackSource(gear),
+          wardrobes: pack.wardrobes, rows: pack.rows };
+        filmChanged();
+      }).catch(() => {
+        if (generation === pictureLoadGeneration) guardRetryAt = performance.now() + 3000;
+      }).finally(() => { if (generation === pictureLoadGeneration) guardLoading = false; });
     }
 
     // Masks are fetched per sheet. A dresser can switch from Whites to a coloured
@@ -2203,7 +2224,8 @@
         const shares = new Uint8ClampedArray(pixels.data.length);
         if (clothes) core.copyAtlasFrame(clothes, cut, shares);
         const mask = gearMap ? core.copyAtlasFrame(gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
-        const wardrobe = style && filmReady.wardrobes && filmReady.wardrobes[style];
+        const wardrobes = page.wardrobes || (filmReady && filmReady.wardrobes);
+        const wardrobe = style && wardrobes && wardrobes[style];
         core.filmClothing(pixels.data, shares, mask, wardrobe, !!hasPads);
         core.dyeFrame(pixels.data, shares, look, mask, gear, cut.width);
         c.putImageData(pixels, 0, 0);
@@ -2220,6 +2242,7 @@
     // transient failure must not lock a whole innings to the old pieces.
     // Retry only while the sender still needs the take, never on a timer.
     function prepareFilm() {
+      prepareGuard();
       if (released || filmReady || filmPending || performance.now() < filmRetryAt) return;
       const generation = pictureLoadGeneration;
       filmPending = true;
@@ -2243,12 +2266,11 @@
 
     function filmPicture(shot, tick, look, gear, style) {
       const generation = pictureLoadGeneration;
-      if (!filmReady) prepareFilm();
-      if (!filmReady) return null;
-      if (!Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return undefined;
-      const clip = filmReady.clips[shot];
+      if (!filmReady || !guardPage) prepareFilm();
+      if (filmReady && !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return undefined;
+      const clip = filmReady && filmReady.clips[shot];
       const detailed = filmDetail && filmDetail.shot === shot;
-      if (!detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
+      if (clip && !detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
         filmLoading = shot;
         if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL(filmFile(shot + ".webp")));
         filmURLs.get(shot).then(url => loadImage(url)).then(image => {
@@ -2260,10 +2282,9 @@
           if (generation === pictureLoadGeneration) { filmErrors.add(shot); filmLoading = null; }
         });
       }
-      function frameFrom(detailed) {
-        const image = detailed ? filmDetail.image : filmReady.image;
-        const rows = clip && (detailed ? clip.frames : clip.ready);
-        if (!Array.isArray(rows) || !rows.length) return null;
+      function frameFrom(page, name, rows, quality) {
+        if (!page || !Array.isArray(rows) || !rows.length) return null;
+        const image = page.image;
         let lo = 0, hi = rows.length - 1;
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
@@ -2273,22 +2294,40 @@
         const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
         if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
             row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
-        filmDraws++;
-        const key = "batting-v2:" + shot + ":" + row[0] + (detailed ? ":hd" : ":ready");
+        const key = "batting-v2:" + shot + ":" + row[0] + ":" + quality;
         const size = { width: row[3], height: row[4] };
         const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
         if (look || gear) {
-          const worn = dressedFilm(detailed ? filmDetail : filmReady, detailed ? shot : "ready", key, cut, look, gear, style);
-          if (worn) {
-            filmPictures.set(worn.key, { ...worn, size });
-            return { key: worn.key, row };
-          }
-          return null;
+          const worn = dressedFilm(page, name, key, cut, look, gear, style);
+          if (!worn) return null;
+          filmPictures.set(worn.key, { ...worn, size });
+          filmDraws++;
+          return { key: worn.key, row };
         }
         filmPictures.set(key, { key, image, size, cut });
+        filmDraws++;
         return { key, row };
       }
-      return (detailed && frameFrom(true)) || frameFrom(false);
+      if (detailed) {
+        const picture = frameFrom(filmDetail, shot, clip.frames, "hd");
+        if (picture) return picture;
+      }
+      if (guardPage && shot === "onDrive" && tick <= 360) {
+        const picture = frameFrom(guardPage, "guard", guardPage.rows, "guard");
+        if (picture) {
+          guardDraws++;
+          // The guard can be on screen while the phone still holds its first ball.
+          // Warm the masks the next shot will need in this kit during that hold.
+          const colours = look && core.lookColours(look);
+          const cloth = (gear && core.gearColours(gear).pads) || (colours && (colours[0] || colours[1]));
+          const equipment = gear || (colours && colours[2]);
+          const clothReady = !cloth || (filmReady && filmMask(filmReady, "ready", "kit"));
+          const gearReady = !equipment || (filmReady && filmMask(filmReady, "ready", "gear"));
+          if (!filmReady || !clothReady || !gearReady) guardWaitingForShots = true;
+          return picture;
+        }
+      }
+      return clip ? frameFrom(filmReady, "ready", clip.ready, "ready") : null;
     }
 
     function pictureFor(key) {
@@ -2525,6 +2564,7 @@
     }
 
     function drawFrame(frame, batter) {
+      guardWaitingForShots = false;
       filmPictures.clear();
       frame = core.resolveBatting(frame, filmPicture);
       const slot = frame && hasLiveSlot(frame);
@@ -3647,6 +3687,7 @@
         if (keptDb) { stats.kept = keptCounts.read; stats.fetched = keptCounts.fetched; if (keptCounts.carried) stats.carried = keptCounts.carried; }
         if (filmReady || filmPending || filmFailures) {
           stats.film = filmDraws;
+          if (guardDraws) stats.guardFilm = guardDraws;
           stats.filmFailures = filmFailures;
         }
         if (steadyWatch.verdict) stats.steady = steadyWatch.verdict.fps;
@@ -3858,6 +3899,7 @@
         case "hello":
           hasHello = true;
           senderUsesFilm = message.film === 2;
+          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           // Receiver 112: a new cast's photo layers are counted afresh (evictLayers).
           layerSession += 1; sessionOnMs = 0; lastLayerCheck = 0;
           if (window.RallycadeDye) window.RallycadeDye.prepare();
@@ -4099,7 +4141,9 @@
       pictureLoadGeneration += 1;
       filmPending = false;
       filmRetryAt = filmFailures = filmDraws = 0;
-      filmReady = filmLoading = filmDetail = null;
+      filmReady = filmLoading = filmDetail = guardPage = null;
+      guardLoading = guardWaitingForShots = false;
+      guardRetryAt = guardDraws = 0;
       filmPictures.clear();
       filmErrors.clear();
       filmURLs.clear();
