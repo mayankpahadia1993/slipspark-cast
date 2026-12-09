@@ -450,6 +450,7 @@
     const start = frame.o.findIndex(op => op[0] === "A");
     if (start < 0) return frame;
     const ops = frame.o.slice(0, start);
+    let clips = frame.cl;
     for (let i = start; i < frame.o.length; i++) {
       const op = frame.o[i];
       if (op[0] !== "A") { ops.push(op); continue; }
@@ -470,11 +471,38 @@
       // Linear coefficients on the wire are ten-thousandths, translations tenths.
       const transform = [m[0]*sx, m[1]*sx, m[2]*sy, m[3]*sy,
         m[4] + (m[0]*x + m[2]*y)/1000, m[5] + (m[1]*x + m[3]*y)/1000];
-      ops.push(["i", alpha, 0, entry.key, transform, -1, -1]);
+      const follow = op[8];
+      if (Array.isArray(follow) && follow.length === 2 &&
+          follow.every(v => Number.isInteger(v) && Math.abs(v) <= 1000) && (follow[0] || follow[1])) {
+        if (clips === frame.cl) clips = (frame.cl || []).slice();
+        const right = x + r[7]/10000, bottom = y + r[8]/10000;
+        const dx = follow[0]/10000, dy = follow[1]/10000;
+        function shift(v) {
+          const w = Math.max(0, Math.min(1, (v-.16)/.22, (.89-v)/.27));
+          return [w*dx*(1+1.75*(v-.5)), w*dy];
+        }
+        let a = y;
+        for (const b of [.16,.38,.62,.89,bottom].filter(v => v > y && v <= bottom)) {
+          if (b <= a) continue;
+          const u = shift(a), v = shift(b);
+          const shear = (v[0]-u[0])/(b-a), scale = 1+(v[1]-u[1])/(b-a);
+          const tx = u[0]-shear*a, ty = u[1]-(scale-1)*a;
+          const stage = (px,py) => [m[4]+(m[0]*px+m[2]*py)/1000, m[5]+(m[1]*px+m[3]*py)/1000];
+          const path = [...stage(x+u[0],a+u[1]), ...stage(right+u[0],a+u[1]),
+                        ...stage(right+v[0],b+v[1]), ...stage(x+v[0],b+v[1])];
+          const clip = clips.push([["MLLLZ",path,0]])-1;
+          const matrix = [m[0]*sx,m[1]*sx,(m[0]*shear+m[2]*scale)*sy,
+                          (m[1]*shear+m[3]*scale)*sy,...stage(x+shear*y+tx,scale*y+ty)];
+          ops.push(["i",alpha,0,entry.key,matrix,-1,clip]);
+          a = b;
+        }
+      } else {
+        ops.push(["i", alpha, 0, entry.key, transform, -1, -1]);
+      }
       i += count;
     }
     // Discard cached bounds, shapes and picture runs belonging to the original.
-    return { s: frame.s, o: ops, fl: frame.fl, cl: frame.cl, h: frame.h, p: frame.p, ph: frame.ph };
+    return { s: frame.s, o: ops, fl: frame.fl, cl: clips, h: frame.h, p: frame.p, ph: frame.ph };
   }
 
   function normalizeFrame(raw) {

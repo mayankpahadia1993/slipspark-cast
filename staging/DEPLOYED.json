@@ -1,20 +1,29 @@
 {
   "environment": "staging",
-  "commit": "6f2bbd226111e4a468885c939a5654c84ef0d698",
-  "subject": "Cast receiver 135 for staging: staging's 134 plus Glow Night's Tall picture on the tall camera",
-  "receiverTree": "c64365538a04361e375421ccdf1fe70d5b4f93df",
-  "revision": 135,
-  "deployedAt": "2026-12-09T06:40:33Z",
+  "commit": "62defa0c42098addaafd74bfe4efee063a7c9332",
+  "subject": "Capture a pre-delivery camera hand sweep through the real renderer",
+  "receiverTree": "c1e4b10693c62dabb80b7bf81236ea3b4b05801c",
+  "revision": 136,
+  "deployedAt": "2026-12-09T07:43:40Z",
   "previous": {
-    "tree": "ed5a8703608271ecc9c6fee4f63beafe8b3a1f53",
+    "tree": "c64365538a04361e375421ccdf1fe70d5b4f93df",
     "changed": [
-      "README.md",
       "index.html",
-      "pickleball/venue-glow-night-Tall.webp",
-      "receiver-pickleball.js"
+      "receiver-pickleball.js",
+      "receiver-scene-core.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "ed5a8703608271ecc9c6fee4f63beafe8b3a1f53",
+      "changed": [
+        "README.md",
+        "index.html",
+        "pickleball/venue-glow-night-Tall.webp",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js"
+      ]
+    },
     {
       "tree": "f852a91a0d59d41fe12e0d35696c8b49aa6ee340",
       "changed": [
@@ -22,7 +31,8 @@
         "index.html",
         "pickleball/venue-glow-night-Tall.webp",
         "receiver-pickleball-core.js",
-        "receiver-pickleball.js"
+        "receiver-pickleball.js",
+        "receiver-scene-core.js"
       ]
     },
     {
@@ -32,46 +42,12 @@
         "index.html",
         "pickleball/venue-glow-night-Tall.webp",
         "receiver-pickleball-core.js",
-        "receiver-pickleball.js"
+        "receiver-pickleball.js",
+        "receiver-scene-core.js"
       ]
     },
     {
       "tree": "f4db70ab16c0fbd612237c31eb3148f18b608540",
-      "changed": [
-        "README.md",
-        "batting-v2/backDefence-gear.png",
-        "batting-v2/backFootPunch-gear.png",
-        "batting-v2/coverDrive-gear.png",
-        "batting-v2/cut-gear.png",
-        "batting-v2/defence-gear.png",
-        "batting-v2/digOut-gear.png",
-        "batting-v2/duck-gear.png",
-        "batting-v2/highReverseSweep-gear.png",
-        "batting-v2/highScoop-gear.png",
-        "batting-v2/hook-gear.png",
-        "batting-v2/index.json",
-        "batting-v2/leave-gear.png",
-        "batting-v2/loftedCoverDrive-gear.png",
-        "batting-v2/loftedOnDrive-gear.png",
-        "batting-v2/loftedStraightDrive-gear.png",
-        "batting-v2/onDrive-gear.png",
-        "batting-v2/pull-gear.png",
-        "batting-v2/ready-gear.png",
-        "batting-v2/reverseSweep-gear.png",
-        "batting-v2/scoop-gear.png",
-        "batting-v2/squareDrive-gear.png",
-        "batting-v2/straightDrive-gear.png",
-        "batting-v2/sway-gear.png",
-        "batting-v2/sweep-gear.png",
-        "index.html",
-        "pickleball/venue-glow-night-Tall.webp",
-        "receiver-pickleball-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js"
-      ]
-    },
-    {
-      "tree": "f1a03bb0f492e2d4ee0170896a269a1c35b754a5",
       "changed": [
         "README.md",
         "batting-v2/backDefence-gear.png",
