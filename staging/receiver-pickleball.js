@@ -45,7 +45,9 @@
   // halves zoomed 1.25x on a TV are the phones' (shared/pickleball/split-view.json); this page draws them as it is sent.
   // Receiver 134 (Dec 8 2026): Side by Side's banner at each TV half's bottom, held by its bottom and inner edges (the phone's
   // `yb`, `ax`; core bannerBox).
-  const RECEIVER_VERSION = 134;
+  // Receiver 135 (Dec 8 2026): Glow Night's Tall picture (a split screen's half) on the tall camera, 1254 x 1254 like every
+  // venue's (it was its own 1280 x 960 from a lower camera, squeezed into the square, its court off the players').
+  const RECEIVER_VERSION = 135;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
