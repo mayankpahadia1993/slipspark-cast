@@ -462,8 +462,8 @@
   // `p` when the camera saw the pose its batter follows (phone milliseconds;
   // build 157 on). A live batter ("b") has the same members but `h`.
   // "A" is a filmed take followed by the sender's complete original drawing.
-  // Old receivers ignore the marker. Keep the original until this receiver
-  // can replace the group atomically, without mutating queued/reference frames.
+  // Old receivers ignore the marker. A current receiver holds the preceding
+  // picture until it can draw the complete photographed striker.
   function resolveBatting(frame, picture) {
     if (!frame || !frame.o) return frame;
     const start = frame.o.findIndex(op => op[0] === "A");
@@ -485,7 +485,8 @@
       if (!valid) continue;
       const style = ["alpine-puffer", "street-casual", "monsoon-shell"].includes(op[9]) ? op[9] : "";
       const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]), style);
-      if (!entry) continue;
+      if (entry === undefined) continue; // A future take this receiver does not know.
+      if (!entry) return null; // Keep the preceding picture, including its score and ball.
       const r = entry.row, x = r[5]/10000, y = r[6]/10000;
       const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
       // Linear coefficients on the wire are ten-thousandths, translations tenths.

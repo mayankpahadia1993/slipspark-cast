@@ -606,6 +606,7 @@
       cricketWanted = wanted;
       // Receiver 111: back to no game chosen (pickleball left): the TV's own copies load again.
       if (selectedGame === null && before !== null) pumpSome();
+      if (wanted) prepareFilm();
       if (!changed || !wanted) return;
       cricketAt = performance.now();
       const waiting = Array.from(deferredEnsure);
@@ -1129,6 +1130,8 @@
     // The first frame after the stadium comes on drawn with every picture
     // it needs: the phone holds the first ball until then (receiver 53).
     let wholeSent = false;
+    let filmWaiting = false;
+    let senderUsesFilm = false;
     let wholeAt = 0;
     function noteWhole(missingBefore) {
       if (wholeSent || !on || counters.missing !== missingBefore) return;
@@ -2138,6 +2141,9 @@
     // nothing can be drawn.
     // Each receiver shares the compact page across the innings. A larger
     // receiver can keep one detailed take too. The phone never streams pixels.
+    // A guard revision changes crop coordinates, pixels and Locker masks together.
+    // A returning TV may still have the old HTTP or IndexedDB entry for each name.
+    const filmFile = file => "batting-v2/" + file + "?v=138";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2159,7 +2165,7 @@
       const pending = kind + "Loading", retry = kind + "Retry";
       if (page[pending] || performance.now() < (page[retry] || 0)) return null;
       page[pending] = true;
-      const file = "batting-v2/" + name + "-" + kind + (kind === "kit" ? ".webp" : ".png");
+      const file = filmFile(name + "-" + kind + (kind === "kit" ? ".webp" : ".png"));
       if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
       filmURLs.get(file).then(loadImage).then(image => {
         if (released || (page !== filmReady && page !== filmDetail)) return;
@@ -2217,9 +2223,9 @@
       if (released || filmReady || filmPending || performance.now() < filmRetryAt) return;
       const generation = pictureLoadGeneration;
       filmPending = true;
-      const sheet = "batting-v2/ready.webp";
+      const sheet = filmFile("ready.webp");
       Promise.all([
-        fetch("batting-v2/index.json").then(response => response.ok ? response.json() : null),
+        fetch(filmFile("index.json")).then(response => response.ok ? response.json() : null),
         filmFailures ? loadImage(sheet) : keptURL(sheet).then(url => loadImage(url))
       ]).then(([book, image]) => {
         if (released || generation !== pictureLoadGeneration) return;
@@ -2238,12 +2244,13 @@
     function filmPicture(shot, tick, look, gear, style) {
       const generation = pictureLoadGeneration;
       if (!filmReady) prepareFilm();
-      if (!filmReady || !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return null;
+      if (!filmReady) return null;
+      if (!Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return undefined;
       const clip = filmReady.clips[shot];
       const detailed = filmDetail && filmDetail.shot === shot;
       if (!detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
         filmLoading = shot;
-        if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL("batting-v2/" + shot + ".webp"));
+        if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL(filmFile(shot + ".webp")));
         filmURLs.get(shot).then(url => loadImage(url)).then(image => {
           if (released || generation !== pictureLoadGeneration) return;
           filmDetail = { shot, image };
@@ -2520,7 +2527,16 @@
     function drawFrame(frame, batter) {
       filmPictures.clear();
       frame = core.resolveBatting(frame, filmPicture);
-      const liveBatter = core.resolveBatting(batter === undefined ? live.current : batter, filmPicture);
+      const slot = frame && hasLiveSlot(frame);
+      const supplied = batter === undefined ? live.current : batter;
+      const liveBatter = slot && supplied ? core.resolveBatting(supplied, filmPicture) : null;
+      // Older field-only streams can leave a live slot empty. A current
+      // phone promises a filmed striker before its first playable frame.
+      if (!frame || (slot && !liveBatter && (supplied || (senderUsesFilm && on && !wholeSent && !rehearsing)))) {
+        if (!rehearsing) filmWaiting = true;
+        return false;
+      }
+      if (!rehearsing) filmWaiting = false;
       const started = performance.now();
       if (!rehearsing) { drawDyed = new Set(); drawPlainLook = new Set(); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2565,7 +2581,7 @@
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
         live: liveBatter, cacheLive: !rehearsing }, 0, drawn);
       if (tune.shade === "canvas") drawShade();
-      if (rehearsing) return;
+      if (rehearsing) return true;
       // Receiver 90: a dyed piece it couldn't draw, or dyed and photographed pieces together: the whole batter in the
       // photographed pieces, drawn again at once.
       if (drawDyed && drawDyed.size) {
@@ -2582,6 +2598,7 @@
       if (drawn && !drawn.full) canvasDrawn = core.mergeRects(drawn.rects, canvas.width, canvas.height);
       counters.drawMs.push(performance.now() - started);
       counters.draws += 1;
+      return true;
     }
 
     // The broadcast shading (CSS .scene-shade) drawn on the canvas: the top
@@ -3495,7 +3512,7 @@
       // stadium itself while the phone holds its first ball (CastSceneStreamer.steadyLimit).
       // Receiver 111: a stadium that came on cold stays under the picture until its drawing is warm too (COVER_MS at most,
       // as ever), and is watched for steady from the moment it shows: drawn under the picture it hitched (receiver 70).
-      if (root.dataset.warming && (local >= coverUntil
+      if (root.dataset.warming && ((local >= coverUntil && !filmWaiting)
         || (wholeSent && (!framePhoto || (!photoPending && layerShownAt && local - layerShownAt >= 30))
           && (document.body.dataset.card !== "picture" || (layersWarm() && (!coldOn || drawingWarm())))))) {
         const cold = coldOn;
@@ -3511,9 +3528,8 @@
       // A frame already on screen is drawn again only while blending.
       let drew = false;
       // Receiver 113: a frame with cold pictures may wait a frame or two while they are warmed (holdsForCold).
-      if (result && ((result.blended && tune.blend) || result.stamp !== lastStamp || needsRedraw) && !holdsForCold(result.frame, local)) {
-        const missingBefore = counters.missing;
-        drawFrame(result.frame);
+      const missingBefore = counters.missing;
+      if (result && ((result.blended && tune.blend) || result.stamp !== lastStamp || needsRedraw) && !holdsForCold(result.frame, local) && drawFrame(result.frame)) {
         noteWhole(missingBefore);
         shownFrame = result.frame;
         drew = true;
@@ -3713,6 +3729,7 @@
         lastAcknowledgedStamp = null;
         if (rehearsal.wanted || rehearsal.canvas) endRehearsal();
         wholeSent = false;
+        filmWaiting = false;
         steadyWatch.reset();
         root.dataset.warming = "1";
         // Receiver 70: the phone's picture covers the stadium until it is drawn (uncover).
@@ -3840,6 +3857,7 @@
       switch (message.t) {
         case "hello":
           hasHello = true;
+          senderUsesFilm = message.film === 2;
           // Receiver 112: a new cast's photo layers are counted afresh (evictLayers).
           layerSession += 1; sessionOnMs = 0; lastLayerCheck = 0;
           if (window.RallycadeDye) window.RallycadeDye.prepare();
@@ -4086,6 +4104,7 @@
       filmErrors.clear();
       filmURLs.clear();
       hasHello = false;
+      senderUsesFilm = false;
       if (window.RallycadeDye) window.RallycadeDye.release();
       on = false;
       bitmaps.forEach((bitmap) => { try { if (bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
@@ -4143,6 +4162,7 @@
       if (released || setAside) return;
       setAside = true;
       const hadHello = hasHello;
+      const hadFilm = senderUsesFilm;
       gameReleases += 1;
       // The phone's composed pictures keep their commands, without their pixels.
       const kept = [];
@@ -4156,6 +4176,7 @@
       // Not going away: the page carries on (the phone's hello with it), the next game's pictures load into what this let go.
       released = false;
       hasHello = hadHello;
+      senderUsesFilm = hadFilm;
       loading.clear();
       warmed.clear();
       preloadQueue = [];
