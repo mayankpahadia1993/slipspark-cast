@@ -43,7 +43,9 @@
   // Receiver 133 (Dec 8 2026; 130-132 are cricket's): an Android or Google TV draws the far player from his full sheets
   // (core.farSmall; a Chromecast dongle keeps receiver 112's small copies) and the ready says `farFull: 1`. Side by Side's
   // halves zoomed 1.25x on a TV are the phones' (shared/pickleball/split-view.json); this page draws them as it is sent.
-  const RECEIVER_VERSION = 133;
+  // Receiver 134 (Dec 8 2026): Side by Side's banner at each TV half's bottom, held by its bottom and inner edges (the phone's
+  // `yb`, `ax`; core bannerBox).
+  const RECEIVER_VERSION = 134;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -894,8 +896,10 @@
           if (!b) return;
           // Receiver 127: as wide as its words in the TV's font, against the edge the phone put it at, on the stage (core
           // bannerBox, bannerLeft): one layout read when its words change.
-          const box = core.bannerBox(b, core.HUD_STAGE.width);
-          Object.assign(banner.style, { top: box.top + "px", minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
+          // Receiver 134: a TV half's bottom banner by its bottom edge (core bannerBox `bottom`).
+          const box = core.bannerBox(b, core.HUD_STAGE.width, core.HUD_STAGE.height);
+          Object.assign(banner.style, box.bottom !== undefined ? { top: "auto", bottom: box.bottom + "px" } : { top: box.top + "px", bottom: "" },
+            { minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
           banner.dataset.anchor = box.anchor;
           banner.style.setProperty("--tone", b.color);
           const words = el("pk-banner" + suffix + "-text");

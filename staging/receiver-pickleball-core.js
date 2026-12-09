@@ -509,7 +509,10 @@
   function bannerView(b) {
     if (!b || !b.tx) return undefined;
     return { text: String(b.tx), tone: TONES[b.tone] ? b.tone : "neutral", color: TONES[b.tone] || TONES.neutral,
-      x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16 };
+      x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16,
+      // Receiver 134: a TV half's banner at its bottom (the phone's `yb`, its bottom edge; `ax`, the edge it holds).
+      ...(b.yb !== undefined && b.yb !== null && Number.isFinite(Number(b.yb)) ? { bottom: Number(b.yb) } : {}),
+      ...(b.ax === "l" || b.ax === "r" ? { hold: b.ax } : {}) };
   }
 
   // Receiver 127 (Dec 1 2026, the owner's photo on build 458 / receiver 126): Crosswind Roof's "Paused" chip drew "Pause" over
@@ -519,10 +522,17 @@
   // phone's width, never wider than its widest banner, at least the phone's), a word never splits, and it keeps the edge the
   // phone placed it against: the right edge under the controls, the left edge, or (a split screen's half) its centre.
   const BANNER_MAX = 340, BANNER_EDGE = 40;
-  function bannerBox(b, stageWidth) {
+  // Receiver 134 (Dec 8 2026, the owner: Side by Side's banner "just above that half's name tag"): a banner the phone placed
+  // at a TV half's bottom (`bottom`, its bottom edge on the stage, and `hold`, the half's inner edge: "r" or "l") keeps that
+  // bottom edge and that inner edge whatever its words take in the TV's font: a line more never reaches the name tag
+  // below it, and it never grows across the middle.
+  function bannerBox(b, stageWidth, stageHeight) {
     const width = Math.max(0, Number(b.width) || 0), x = Number(b.x) || 0, stage = Number(stageWidth) || HUD_STAGE.width;
     const box = { minWidth: width, maxWidth: Math.max(width, BANNER_MAX + 20), top: Number(b.y) || 0 };
+    if (b.bottom !== undefined) { delete box.top; box.bottom = Math.max(0, (Number(stageHeight) || HUD_STAGE.height) - b.bottom); }
     const right = stage - (x + width);
+    if (b.hold === "r") return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
+    if (b.hold === "l") return Object.assign(box, { anchor: "left", left: x });
     if (right <= BANNER_EDGE) return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
     if (x <= BANNER_EDGE) return Object.assign(box, { anchor: "left", left: x });
     return Object.assign(box, { anchor: "centre", centre: x + width / 2 });
