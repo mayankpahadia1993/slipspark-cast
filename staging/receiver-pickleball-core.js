@@ -646,6 +646,17 @@
   // Receiver 112: the far player's sheets (drawn at most 0.20 of a phone sheet pixel in every recorded match, against
   // the near player's 0.66), which every TV loads from small/ at 0.2 (receiver-pickleball.js `farSmall`).
   function farSheet(name) { return /^PickleballOpponent/.test(String(name)); }
+  // Receiver 133 (Dec 8 2026, the owner said yes to a sharper far player once Side by Side's halves are zoomed 1.25x):
+  // where the far player's sheets come from. A Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) keeps the
+  // small copies (receiver 112: the Ultra let a look's full sheets go and stalled decoding them again); other TVs (an
+  // Android or Google TV, whose 1920 canvas drew the small copies 1.5x up, 1.9x in a zoomed half) load the full sheets
+  // (0.4 of a phone sheet pixel). The weak plan loads small/ for every sheet whatever this says. A hello's `x.far`
+  // (benches) decides: 0 the full sheets, 1 the small ones.
+  function farSmall(helloFar, weakDongle, linuxDongle) {
+    if (helloFar === 0) return false;
+    if (helloFar === 1) return true;
+    return !!weakDongle || !!linuxDongle;
+  }
   function sheetFile(spec, weak) {
     if (!spec) return null;
     const small = weak && spec.small && Number(spec.small.scale) > 0 ? spec.small : null;
@@ -655,6 +666,6 @@
   return {
     STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
 });

@@ -40,7 +40,10 @@
   // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
   // The hello's `dbl: 1` says this TV has it.
   // Receiver 132 recovers a filmed cricket batter after a failed first load.
-  const RECEIVER_VERSION = 132;
+  // Receiver 133 (Dec 8 2026; 130-132 are cricket's): an Android or Google TV draws the far player from his full sheets
+  // (core.farSmall; a Chromecast dongle keeps receiver 112's small copies) and the ready says `farFull: 1`. Side by Side's
+  // halves zoomed 1.25x on a TV are the phones' (shared/pickleball/split-view.json); this page draws them as it is sent.
+  const RECEIVER_VERSION = 133;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -323,7 +326,8 @@
     // drawn at most 0.20 of a phone sheet pixel (every recorded match), half of what his sheets hold (0.4): they load the
     // weak plan's smaller copies (small/, 0.2, 0.25 MB each), a look's fifteen 26.8 MB. The near player keeps the full
     // sheets (drawn up to 0.66). The hello's `x.far: 0` (benches) loads them as before.
-    let farSmall = true;
+    // Receiver 133: only on a Chromecast dongle (core.farSmall); an Android or Google TV loads the far player's full sheets.
+    let farSmall = core.farSmall(null, weakDongle, linuxDongle);
     // Receiver 112, a bench switch only (the hello's `x.pin: 1`, off for every phone): the near player's sheets also kept
     // as decoded bitmaps (decoded off the page's thread, never let go while the page holds them), up to PIN_BUDGET, so a
     // TV A/B can tell whether keeping them decoded ends the gaps. Receiver 97 tried a look's sheets as bitmaps on the Ultra
@@ -352,7 +356,7 @@
       if (pictures.has(name)) return pictures.get(name).wait;
       const spec = manifest && manifest.sheets && manifest.sheets[name];
       // Receiver 106: a weak dongle's copy from small/ (the weak plan), the full one if that never comes.
-      // Receiver 112: and the far player's on every TV (`farSmall`).
+      // Receiver 112: and the far player's (`farSmall`: since receiver 133 a Chromecast dongle's, core.farSmall).
       const file = core.sheetFile(spec, weak || (farSmall && core.farSheet(name)));
       const entry = { name, image: null, scale: file ? file.scale : 1, wait: null, warmed: 0 };
       // A sheet that did not come is asked for once more (Nov 14 2026, the Ultra just after a deploy: "loaded, missing 1";
@@ -1088,8 +1092,9 @@
           // Receiver 106: the TV's own plan, or the bench's `x.weak` (1: draw as a 32-bit Chromecast does; 0: not).
           helloWeak = message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : null;
           setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, false));
-          // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did.
-          farSmall = !(message.x && typeof message.x === "object" && message.x.far === 0);
+          // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did; receiver 133: `x.far: 1`
+          // the small ones, and without either this TV's own choice (core.farSmall).
+          farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
           preloadWhenWanted(message.look, message.sheets);
@@ -1103,6 +1108,8 @@
             // Receiver 129: Doubles' plate (core DOUBLES_COURT), not while the phone says Doubles is off.
             if (modes.doubles) ready.dbl = 1;
             if (weak) ready.weak = 1;
+            // Receiver 133: this TV draws the far player from his full sheets (not a Chromecast dongle's small copies).
+            if (!farSmall) ready.farFull = 1;
             send(ready);
           }
           break;
