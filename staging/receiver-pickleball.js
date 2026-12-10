@@ -47,7 +47,7 @@
   // `yb`, `ax`; core bannerBox).
   // Receiver 135 (Dec 8 2026): Glow Night's Tall picture (a split screen's half) on the tall camera, 1254 x 1254 like every
   // venue's (it was its own 1280 x 960 from a lower camera, squeezed into the square, its court off the players').
-  const RECEIVER_VERSION = 139;
+  const RECEIVER_VERSION = 141;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
