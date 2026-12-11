@@ -2296,7 +2296,7 @@
         let lo = 0, hi = rows.length - 1;
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
-          if (rows[mid][0] < tick) lo = mid;
+          if (rows[mid][0] < at) lo = mid;
           else hi = mid;
         }
         const row = at - rows[lo][0] < rows[hi][0] - at ? rows[lo] : rows[hi];
