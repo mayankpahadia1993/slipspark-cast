@@ -23,7 +23,7 @@
     t: [2, 3, 5, 6, 10],
     L: [2, 3, 4],
     l: [],
-    A: [2, 5],
+    A: [2, 5, 6, 7, 9],
     B: []
   };
   // Frames further apart than this are not blended: something happened between.
@@ -494,7 +494,7 @@
         m[4] + (m[0]*x + m[2]*y)/1000, m[5] + (m[1]*x + m[3]*y)/1000];
       const follow = op[8];
       if (Array.isArray(follow) && follow.length === 2 &&
-          follow.every(v => Number.isInteger(v) && Math.abs(v) <= 1000) && (follow[0] || follow[1])) {
+          follow.every(v => Number.isFinite(v) && Math.abs(v) <= 1000) && (follow[0] || follow[1])) {
         if (clips === frame.cl) clips = (frame.cl || []).slice();
         const right = x + r[7]/10000, bottom = y + r[8]/10000;
         const dx = follow[0]/10000, dy = follow[1]/10000;

@@ -2143,7 +2143,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + "?v=141";
+    const filmFile = file => "batting-v2/" + file + "?v=142";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2152,6 +2152,7 @@
     let guardPage = null, guardLoading = false, guardRetryAt = 0, guardDraws = 0;
     let guardWaitingForShots = false;
     let filmPending = false, filmReady = null, filmDetail = null, filmLoading = null;
+    let compactPose = null;
     let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
 
     function filmChanged() {
@@ -2285,28 +2286,39 @@
       function frameFrom(page, name, rows, quality) {
         if (!page || !Array.isArray(rows) || !rows.length) return null;
         const image = page.image;
+        let at = tick;
+        const last = compactPose;
+        if (quality !== "ready" && last && last.shot === shot) {
+          if (tick > last.clock) at = Math.max(tick, last.shown);
+          else if (tick < last.clock) at = Math.min(tick, last.shown);
+          else at = last.shown;
+        }
         let lo = 0, hi = rows.length - 1;
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
           if (rows[mid][0] < tick) lo = mid;
           else hi = mid;
         }
-        const row = tick - rows[lo][0] < rows[hi][0] - tick ? rows[lo] : rows[hi];
+        const row = at - rows[lo][0] < rows[hi][0] - at ? rows[lo] : rows[hi];
         if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
             row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
         const key = "batting-v2:" + shot + ":" + row[0] + ":" + quality;
         const size = { width: row[3], height: row[4] };
         const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+        let picture;
         if (look || gear) {
           const worn = dressedFilm(page, name, key, cut, look, gear, style);
           if (!worn) return null;
-          filmPictures.set(worn.key, { ...worn, size });
-          filmDraws++;
-          return { key: worn.key, row };
+          picture = { ...worn, size };
+        } else {
+          picture = { key, image, size, cut };
         }
-        filmPictures.set(key, { key, image, size, cut });
+        // Only an image that actually reached the screen anchors a resolution change.
+        if (quality === "ready") compactPose = { shot, clock: tick, shown: row[0] };
+        else if (last && (last.shot !== shot || (tick !== last.clock && at === tick))) compactPose = null;
+        filmPictures.set(picture.key, picture);
         filmDraws++;
-        return { key, row };
+        return { key: picture.key, row };
       }
       if (detailed) {
         const picture = frameFrom(filmDetail, shot, clip.frames, "hd");
@@ -4141,7 +4153,7 @@
       pictureLoadGeneration += 1;
       filmPending = false;
       filmRetryAt = filmFailures = filmDraws = 0;
-      filmReady = filmLoading = filmDetail = guardPage = null;
+      filmReady = filmLoading = filmDetail = guardPage = compactPose = null;
       guardLoading = guardWaitingForShots = false;
       guardRetryAt = guardDraws = 0;
       filmPictures.clear();
