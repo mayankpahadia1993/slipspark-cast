@@ -363,6 +363,20 @@
     return rgba;
   }
 
+  // Old senders may draw this retired pose as a layer of a blend, as a
+  // standalone image, or in a packed inset. Keep the feet registered when
+  // replacing it, including on a mirrored bowling phone or during replay.
+  function correctBatter(op) {
+    if (op[0] !== "i" || op[3] !== "bowler-end-batter-lift2-147x339") return op;
+    if (!isArray(op[4]) || op[4].length !== 6) return op;
+    const [a, b, c, d, e, f] = op[4];
+    const stance = op.slice();
+    stance[3] = "bowler-end-batter-stance-135x341";
+    // Atlas offsets (-69.2,-340.3) minus (-32.0,-338.7), converted to tenths.
+    stance[4] = [a, b, c, d, e - Math.round((37.2*a + 1.6*c)/1000), f - Math.round((37.2*b + 1.6*d)/1000)];
+    return stance;
+  }
+
   function expandInset(op, out) {
     const rect = op[2], parts = op[4];
     const look = readLook(op[5]), gear = readGear(op[6]);
@@ -385,7 +399,7 @@
         // The batter in his kit: his frames carry the look, and his gear after it (receiver 81).
         if ((look || gear) && /^bowler-end-batter-/.test(part[1])) drawn.push(look || "");
         if (gear && /^bowler-end-batter-/.test(part[1])) drawn.push(gear);
-        out.push(drawn);
+        out.push(correctBatter(drawn));
       } else if (part[0] === "e" && isArray(part[1]) && part[1].length === 4 && isArray(part[2])) {
         const [cx, cy, rx, ry] = part[1].map((v) => Number(v) / 10);
         out.push(fill(insetEllipse(cx, cy, rx, ry), part[2]));
@@ -572,7 +586,7 @@
         for (const held of heldInset) ops.push(held);
         if (op[0] === "~") insetBetween.push({ ops, start, s: moment });
         insetSeen = true;
-      } else if (OPS.has(op[0])) ops.push(op);
+      } else if (OPS.has(op[0])) ops.push(correctBatter(op));
     }
     if (!insetSeen) insetBetween = [];
     return {
@@ -597,7 +611,7 @@
     for (const op of raw.o) {
       if (!isArray(op)) continue;
       if (op[0] === "N") expandInset(op, ops);
-      else if (OPS.has(op[0])) ops.push(op);
+      else if (OPS.has(op[0])) ops.push(correctBatter(op));
     }
     return { s: Number(raw.s), o: ops, fl: isArray(raw.fl) ? raw.fl : [], cl: isArray(raw.cl) ? raw.cl : [], h: null, p: null, ph: 0 };
   }
