@@ -36,7 +36,17 @@
   // photograph layers, a HUD that never animates, the sheets' smaller copies (`pickleball/small/`), no decode() at load,
   // and arrivals just after the TV's own stall kept out of the delay. `ready` and `stats` say `weak: 1`; `stats` add
   // `worst`, the longest gap between draws. The hello's `x.weak` (1 or 0, benches) draws as a weak dongle does, or not.
-  const RECEIVER_VERSION = 128;
+  // Receiver 129 (Dec 5 2026, the owner: "make sure full screen is being used nicely"): Doubles' plate, the tall plate
+  // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
+  // The hello's `dbl: 1` says this TV has it.
+  // Receiver 133 (Dec 8 2026; 130-132 are cricket's): an Android or Google TV draws the far player from his full sheets
+  // (core.farSmall; a Chromecast dongle keeps receiver 112's small copies) and the ready says `farFull: 1`. Side by Side's
+  // halves zoomed 1.25x on a TV are the phones' (shared/pickleball/split-view.json); this page draws them as it is sent.
+  // Receiver 134 (Dec 8 2026): Side by Side's banner at each TV half's bottom, held by its bottom and inner edges (the phone's
+  // `yb`, `ax`; core bannerBox).
+  // Receiver 135 (Dec 8 2026): Glow Night's Tall picture (a split screen's half) on the tall camera, 1254 x 1254 like every
+  // venue's (it was its own 1280 x 960 from a lower camera, squeezed into the square, its court off the players').
+  const RECEIVER_VERSION = 135;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -82,6 +92,14 @@
     const weakDongle = options.weak !== undefined ? !!options.weak
       : !!(sceneCore && sceneCore.isWeakDongle && typeof navigator !== "undefined" && sceneCore.isWeakDongle(navigator.userAgent));
     let weak = weakDongle, opaque = false;
+    // Receiver 129: a Chromecast dongle (CrKey on Linux) draws Side by Side in the weak plan (core.weakPlan); the last
+    // hello's `x.weak` (a bench's), when it said one, decides instead.
+    const linuxDongle = !!(sceneCore && typeof navigator !== "undefined" && ((sceneCore.isWeakDongle && sceneCore.isWeakDongle(navigator.userAgent))
+      || (sceneCore.isLightDongle && sceneCore.isLightDongle(navigator.userAgent))));
+    let helloWeak = null;
+    // Side by Side and Doubles as the phone's hello says (core.modesAllowed): a mode switched off is never drawn.
+    let modes = core.modesAllowed(null);
+    let modeRefused = false;
     function opaqueContext(target) {
       const context = target.getContext("2d", { alpha: false });
       opaque = true;
@@ -311,7 +329,8 @@
     // drawn at most 0.20 of a phone sheet pixel (every recorded match), half of what his sheets hold (0.4): they load the
     // weak plan's smaller copies (small/, 0.2, 0.25 MB each), a look's fifteen 26.8 MB. The near player keeps the full
     // sheets (drawn up to 0.66). The hello's `x.far: 0` (benches) loads them as before.
-    let farSmall = true;
+    // Receiver 133: only on a Chromecast dongle (core.farSmall); an Android or Google TV loads the far player's full sheets.
+    let farSmall = core.farSmall(null, weakDongle, linuxDongle);
     // Receiver 112, a bench switch only (the hello's `x.pin: 1`, off for every phone): the near player's sheets also kept
     // as decoded bitmaps (decoded off the page's thread, never let go while the page holds them), up to PIN_BUDGET, so a
     // TV A/B can tell whether keeping them decoded ends the gaps. Receiver 97 tried a look's sheets as bitmaps on the Ultra
@@ -340,7 +359,7 @@
       if (pictures.has(name)) return pictures.get(name).wait;
       const spec = manifest && manifest.sheets && manifest.sheets[name];
       // Receiver 106: a weak dongle's copy from small/ (the weak plan), the full one if that never comes.
-      // Receiver 112: and the far player's on every TV (`farSmall`).
+      // Receiver 112: and the far player's (`farSmall`: since receiver 133 a Chromecast dongle's, core.farSmall).
       const file = core.sheetFile(spec, weak || (farSmall && core.farSheet(name)));
       const entry = { name, image: null, scale: file ? file.scale : 1, wait: null, warmed: 0 };
       // A sheet that did not come is asked for once more (Nov 14 2026, the Ultra just after a deploy: "loaded, missing 1";
@@ -878,8 +897,10 @@
           if (!b) return;
           // Receiver 127: as wide as its words in the TV's font, against the edge the phone put it at, on the stage (core
           // bannerBox, bannerLeft): one layout read when its words change.
-          const box = core.bannerBox(b, core.HUD_STAGE.width);
-          Object.assign(banner.style, { top: box.top + "px", minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
+          // Receiver 134: a TV half's bottom banner by its bottom edge (core bannerBox `bottom`).
+          const box = core.bannerBox(b, core.HUD_STAGE.width, core.HUD_STAGE.height);
+          Object.assign(banner.style, box.bottom !== undefined ? { top: "auto", bottom: box.bottom + "px" } : { top: box.top + "px", bottom: "" },
+            { minWidth: box.minWidth + "px", maxWidth: box.maxWidth + "px" });
           banner.dataset.anchor = box.anchor;
           banner.style.setProperty("--tone", b.color);
           const words = el("pk-banner" + suffix + "-text");
@@ -968,6 +989,8 @@
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
       if (message.ready) readyWords = message.ready;
+      // Receiver 129: each setup chooses the plan its match draws in (Side by Side on a Chromecast dongle: the weak one).
+      if (next === "ready" && view !== "match") setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, !!(message.ready && message.ready.split === 1)));
       if (message.result) resultWords = message.result;
       if (next === "match" && view !== "match") {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset); drawn = false; lastDrawn = null;
@@ -1072,18 +1095,26 @@
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
           if (chip) chip.hidden = !debug;
           // Receiver 106: the TV's own plan, or the bench's `x.weak` (1: draw as a 32-bit Chromecast does; 0: not).
-          setWeak(message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : weakDongle);
-          // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did.
-          farSmall = !(message.x && typeof message.x === "object" && message.x.far === 0);
+          helloWeak = message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : null;
+          setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, false));
+          // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did; receiver 133: `x.far: 1`
+          // the small ones, and without either this TV's own choice (core.farSmall).
+          farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
+          modes = core.modesAllowed(message.modes); modeRefused = false;
           preloadWhenWanted(message.look, message.sheets);
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
               paddle: 1, locker: 3 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
-            if (splitScreen && splitScreen.layer) ready.ss = 1;
+            // Not while the phone says Side by Side is off (core.modesAllowed).
+            if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
+            // Receiver 129: Doubles' plate (core DOUBLES_COURT), not while the phone says Doubles is off.
+            if (modes.doubles) ready.dbl = 1;
             if (weak) ready.weak = 1;
+            // Receiver 133: this TV draws the far player from his full sheets (not a Chromecast dongle's small copies).
+            if (!farSmall) ready.farFull = 1;
             send(ready);
           }
           break;
@@ -1094,12 +1125,20 @@
           if (Number.isFinite(Number(message.o))) { clockOffset = Number(message.o); playout.setOffset(clockOffset); }
           break;
         case "view":
+          // A Side by Side or Doubles card with that mode off, and its match after it: nothing shows (core.viewGate).
+          {
+            const gate = core.viewGate(message, modes, modeRefused);
+            modeRefused = gate.refused;
+            if (!gate.show) { setView({ v: "off" }); break; }
+          }
           setView(message);
           if ((message.look && message.look !== look) || (Array.isArray(message.sheets) && message.sheets.join() !== named.join())) {
             preloadWhenWanted(message.look || look, message.sheets);
           }
           break;
         case "f": {
+          // A split-screen or Doubles frame with that mode off is never drawn (core.frameAllowed).
+          if (modeRefused || !core.frameAllowed(message, modes)) return;
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {

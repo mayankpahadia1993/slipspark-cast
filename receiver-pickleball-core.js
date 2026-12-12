@@ -41,7 +41,20 @@
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
     "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+  // (Receiver 129) Side by Side on a Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) draws in the weak
+  // plan: one opaque canvas that draws the two half courts' photographs itself. With the photographs as layers of their
+  // own the Guest Room TV's Ultra drew a 90-second Side by Side stream at 25.7 a second (19.2 at worst, the 90th-percentile
+  // gap up to 108 ms; Dec 5 2026), in the weak plan at 30.0 (24.8, 43 ms); one court (Quick Match, Doubles) keeps 29.5-30
+  // either way. The phone's ready card says `split: 1` for Side by Side; a hello's `x.weak` (benches) still decides.
+  function weakPlan(helloWeak, weakDongle, linuxDongle, split) {
+    if (helloWeak === true || helloWeak === false) return helloWeak;
+    return !!weakDongle || (!!split && !!linuxDongle);
+  }
+  // (Receiver 129) Doubles' plate: the tall plate widened to 16:9, the whole court and its four players. A "P" whose sixth
+  // value is 2 draws it, as this court number (never a phone's: the court list ends long before it).
+  const DOUBLES_COURT = 100;
   function courtFile(court, tall) {
+    if (court === DOUBLES_COURT) return "PickleballCourtDoubles.webp";
     return court >= 1 && court < COURTS.length ? COURTS[court] + (tall ? "Tall.webp" : "Wide.webp")
       : (tall ? "PickleballCourtTall.webp" : "PickleballCourt.webp");
   }
@@ -76,6 +89,41 @@
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
 
   const KINDS = new Set(["P", "S", "p", "B", "N", "F", "R", "V"]);
+  // (Dec 6 2026, the owner: ship to production "without Pickleball Doubles and Side by Side") Side by Side and Doubles each
+  // behind its server switch (features.pickleballSideBySide, features.pickleballDoubles), which the phone's hello passes on
+  // as `modes: { sbs, dbl }` (1 on, 0 off). A mode the phone says is off is refused here too: the ready card says the TV
+  // has no split screen (`ss`) or Doubles plate (`dbl`), and its frames, ready and result cards are not drawn. A hello
+  // without `modes` (phones before it) leaves both as they were.
+  function modesAllowed(modes) {
+    const m = modes && typeof modes === "object" ? modes : {};
+    return { sideBySide: m.sbs !== 0, doubles: m.dbl !== 0 };
+  }
+  // Whether a frame ("f") may be drawn: no split screen ("V" ops, the HUD's `sp`) with Side by Side off, no Doubles plate
+  // (a "P" whose sixth value is 2, the HUD's DOUBLES) with Doubles off.
+  function frameAllowed(frame, allowed) {
+    if (!allowed || (allowed.sideBySide && allowed.doubles)) return true;
+    const ops = frame && Array.isArray(frame.o) ? frame.o : [];
+    const hud = frame && frame.h && typeof frame.h === "object" ? frame.h : null;
+    if (!allowed.sideBySide && (ops.some((op) => Array.isArray(op) && op[0] === "V") || (hud && hud.sp === 1))) return false;
+    if (!allowed.doubles && (ops.some((op) => Array.isArray(op) && op[0] === "P" && op[5] === 2) || (hud && hud.lt === "DOUBLES"))) return false;
+    return true;
+  }
+  // Whether a view message's cards may show: Side by Side's ready card says `split: 1`; Doubles' cards' eyebrows name it.
+  function viewAllowed(message, allowed) {
+    if (!allowed || (allowed.sideBySide && allowed.doubles)) return true;
+    const cards = [message && message.ready, message && message.result].filter((c) => c && typeof c === "object");
+    if (!allowed.sideBySide && cards.some((c) => c.split === 1)) return false;
+    if (!allowed.doubles && cards.some((c) => /\bDOUBLES\b/.test(String(c.eyebrow || "")))) return false;
+    return true;
+  }
+  // A view message through the gate, `refused` carried from the last: a refused mode's ready card keeps its match view off
+  // too (a match view carries no card to tell), until a card that is allowed (or none: "off") comes.
+  function viewGate(message, allowed, refused) {
+    const v = message && message.v;
+    if (!viewAllowed(message, allowed)) return { show: false, refused: true };
+    if (refused && v === "match") return { show: false, refused: true };
+    return { show: true, refused: refused && v !== "ready" && v !== "off" && v !== "result" };
+  }
   const n = (v) => Number(v) / 10;
 
   // A wire op as drawing values (stage points, 0–1 opacities).
@@ -83,7 +131,8 @@
     if (!Array.isArray(op) || !KINDS.has(op[0])) return null;
     switch (op[0]) {
       // (Receiver 96) a sixth value 1: the tall plate (a split screen's half filled by its court).
-      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : {}) };
+      // (Receiver 129) a sixth value 2: Doubles' plate (DOUBLES_COURT).
+      case "P": return { kind: "P", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), tall: op[5] === 1, ...(op[6] === 1 ? { night: true } : {}), ...(Number.isInteger(op[6]) && op[6] >= 2 && op[6] < COURTS.length ? { court: op[6] } : op[5] === 2 ? { court: DOUBLES_COURT } : {}) };
       case "S": return { kind: "S", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000 };
       case "p": return { kind: "p", sheet: String(op[1]), frame: op[2] | 0, cx: n(op[3]), cy: n(op[4]), cw: n(op[5]), ch: n(op[6]),
         fx: n(op[7]), fy: n(op[8]), ax: n(op[9]), ay: n(op[10]), scale: op[11] / 10000, mirrored: op[12] === 1, a: op[13] / 1000 };
@@ -460,7 +509,10 @@
   function bannerView(b) {
     if (!b || !b.tx) return undefined;
     return { text: String(b.tx), tone: TONES[b.tone] ? b.tone : "neutral", color: TONES[b.tone] || TONES.neutral,
-      x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16 };
+      x: Number(b.x) || 0, y: Number(b.y) || 0, width: Number(b.w) || 340, fontSize: Number(b.f) || 16,
+      // Receiver 134: a TV half's banner at its bottom (the phone's `yb`, its bottom edge; `ax`, the edge it holds).
+      ...(b.yb !== undefined && b.yb !== null && Number.isFinite(Number(b.yb)) ? { bottom: Number(b.yb) } : {}),
+      ...(b.ax === "l" || b.ax === "r" ? { hold: b.ax } : {}) };
   }
 
   // Receiver 127 (Dec 1 2026, the owner's photo on build 458 / receiver 126): Crosswind Roof's "Paused" chip drew "Pause" over
@@ -470,10 +522,17 @@
   // phone's width, never wider than its widest banner, at least the phone's), a word never splits, and it keeps the edge the
   // phone placed it against: the right edge under the controls, the left edge, or (a split screen's half) its centre.
   const BANNER_MAX = 340, BANNER_EDGE = 40;
-  function bannerBox(b, stageWidth) {
+  // Receiver 134 (Dec 8 2026, the owner: Side by Side's banner "just above that half's name tag"): a banner the phone placed
+  // at a TV half's bottom (`bottom`, its bottom edge on the stage, and `hold`, the half's inner edge: "r" or "l") keeps that
+  // bottom edge and that inner edge whatever its words take in the TV's font: a line more never reaches the name tag
+  // below it, and it never grows across the middle.
+  function bannerBox(b, stageWidth, stageHeight) {
     const width = Math.max(0, Number(b.width) || 0), x = Number(b.x) || 0, stage = Number(stageWidth) || HUD_STAGE.width;
     const box = { minWidth: width, maxWidth: Math.max(width, BANNER_MAX + 20), top: Number(b.y) || 0 };
+    if (b.bottom !== undefined) { delete box.top; box.bottom = Math.max(0, (Number(stageHeight) || HUD_STAGE.height) - b.bottom); }
     const right = stage - (x + width);
+    if (b.hold === "r") return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
+    if (b.hold === "l") return Object.assign(box, { anchor: "left", left: x });
     if (right <= BANNER_EDGE) return Object.assign(box, { anchor: "right", right: Math.max(0, right) });
     if (x <= BANNER_EDGE) return Object.assign(box, { anchor: "left", left: x });
     return Object.assign(box, { anchor: "centre", centre: x + width / 2 });
@@ -597,6 +656,17 @@
   // Receiver 112: the far player's sheets (drawn at most 0.20 of a phone sheet pixel in every recorded match, against
   // the near player's 0.66), which every TV loads from small/ at 0.2 (receiver-pickleball.js `farSmall`).
   function farSheet(name) { return /^PickleballOpponent/.test(String(name)); }
+  // Receiver 133 (Dec 8 2026, the owner said yes to a sharper far player once Side by Side's halves are zoomed 1.25x):
+  // where the far player's sheets come from. A Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) keeps the
+  // small copies (receiver 112: the Ultra let a look's full sheets go and stalled decoding them again); other TVs (an
+  // Android or Google TV, whose 1920 canvas drew the small copies 1.5x up, 1.9x in a zoomed half) load the full sheets
+  // (0.4 of a phone sheet pixel). The weak plan loads small/ for every sheet whatever this says. A hello's `x.far`
+  // (benches) decides: 0 the full sheets, 1 the small ones.
+  function farSmall(helloFar, weakDongle, linuxDongle) {
+    if (helloFar === 0) return false;
+    if (helloFar === 1) return true;
+    return !!weakDongle || !!linuxDongle;
+  }
   function sheetFile(spec, weak) {
     if (!spec) return null;
     const small = weak && spec.small && Number(spec.small.scale) > 0 ? spec.small : null;
@@ -604,8 +674,8 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, courtFile, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
   };
 });
