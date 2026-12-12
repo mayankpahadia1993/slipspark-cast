@@ -464,7 +464,7 @@
   // "A" is a filmed take followed by the sender's complete original drawing.
   // Old receivers ignore the marker. A current receiver holds the preceding
   // picture until it can draw the complete photographed striker.
-  function resolveBatting(frame, picture) {
+  function resolveBatting(frame, picture, live = false) {
     if (!frame || !frame.o) return frame;
     const start = frame.o.findIndex(op => op[0] === "A");
     if (start < 0) return frame;
@@ -488,6 +488,26 @@
       if (entry === undefined) continue; // A future take this receiver does not know.
       if (!entry) return null; // Keep the preceding picture, including its score and ball.
       const r = entry.row, x = r[5]/10000, y = r[6]/10000;
+      // A negotiated live cue is the entire batter. Ground the feet of the
+      // actual TV photograph, including when the phone is on a finer row.
+      // Older senders already supplied all three shadows before the marker.
+      if (live && count === 0 && frame.o.length === 1) {
+        const [ax, ay, bx, by] = r.slice(9);
+        function shadow(cx, cy, rx, ry, opacity) {
+          const [cmd, path] = insetEllipse(cx, cy, rx, ry);
+          // Row positions and matrix coefficients are both in ten-thousandths.
+          // insetEllipse already converted the path to the wire's tenths.
+          for (let j = 0; j < path.length; j += 2) {
+            const px = path[j], py = path[j+1];
+            path[j] = Math.round(m[4] + (m[0]*px + m[2]*py)/1e8);
+            path[j+1] = Math.round(m[5] + (m[1]*px + m[3]*py)/1e8);
+          }
+          ops.push(["f",alpha,0,cmd,path,["c",[0,0,0,opacity]],0,-1,-1]);
+        }
+        shadow((ax+bx)/2, (ay+by)/2+25, Math.abs(ax-bx)/2+1150, 275, 180);
+        shadow(ax, ay+10, 690, 130, 380);
+        shadow(bx, by+10, 690, 130, 380);
+      }
       const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
       // Linear coefficients on the wire are ten-thousandths, translations tenths.
       const transform = [m[0]*sx, m[1]*sx, m[2]*sy, m[3]*sy,

@@ -674,7 +674,7 @@
       // Before hello there is no known wardrobe. A current phone names its
       // exact pieces: older casts' kits must not occupy startup decode slots.
       // Legacy phones without pieces retain their kit-based ordering.
-      const relevant = (key) => !isDressedPiece(key) || (hasHello && (!helloPieces.size || helloPieces.has(key)));
+      const relevant = (key) => !isDressedPiece(key) || (hasHello && !senderUsesFilm && (!helloPieces.size || helloPieces.has(key)));
       const extra = Array.from(cached).filter((key) => !bundled.has(key) && relevant(key)).sort(byRank).slice(0, MAX_CACHED_PRELOAD);
       // A weak dongle draws no bowler's-end inset (the phone leaves it out): neither the classic view nor a ground's.
       // Grounds: only the named one and its views, and then not the classic stadium's photos (a weak Chromecast keeps
@@ -2143,7 +2143,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + "?v=142";
+    const filmFile = file => "batting-v2/" + file + "?v=144";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2152,8 +2152,27 @@
     let guardPage = null, guardLoading = false, guardRetryAt = 0, guardDraws = 0;
     let guardWaitingForShots = false;
     let filmPending = false, filmReady = null, filmDetail = null, filmLoading = null;
-    let compactPose = null;
+    let compactPose = null, pickupTick = null;
     let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
+
+    // A decoded HTMLImageElement is discardable. On an Ultra a draw can
+    // otherwise decode the whole 4 MP WebP again, even for a single crop.
+    // Keep just the guard, the common page and (on larger TVs) one take.
+    function pinFilm(page) {
+      if (!canBitmap) return;
+      const image = page.image;
+      Promise.resolve().then(() => window.createImageBitmap(image)).then(bitmap => {
+        if ((page !== filmReady && page !== filmDetail && page !== guardPage) ||
+            bitmap.width !== image.naturalWidth || bitmap.height !== image.naturalHeight) {
+          if (bitmap.close) bitmap.close();
+          return;
+        }
+        page.image = bitmap;
+      }).catch(() => {}); // Keep the decoded image on older browsers.
+    }
+    function releaseFilm(page) {
+      if (page && page.image.close) page.image.close();
+    }
 
     function filmChanged() {
       artEpoch += 1;
@@ -2174,6 +2193,7 @@
           throw new Error("Mismatched batting guard layers");
         guardPage = { image, pixels: readbackSource(image), kit: readbackSource(kit), gear: readbackSource(gear),
           wardrobes: pack.wardrobes, rows: pack.rows };
+        pinFilm(guardPage);
         filmChanged();
       }).catch(() => {
         if (generation === pictureLoadGeneration) guardRetryAt = performance.now() + 3000;
@@ -2191,7 +2211,8 @@
       if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
       filmURLs.get(file).then(loadImage).then(image => {
         if (released || (page !== filmReady && page !== filmDetail)) return;
-        if (image.naturalWidth !== page.image.naturalWidth || image.naturalHeight !== page.image.naturalHeight)
+        if (image.naturalWidth !== (page.image.naturalWidth || page.image.width) ||
+            image.naturalHeight !== (page.image.naturalHeight || page.image.height))
           throw new Error("Mismatched batting mask");
         page[kind] = readbackSource(image);
         if (!page.pixels) page.pixels = readbackSource(page.image);
@@ -2256,6 +2277,7 @@
         if (!book || book.version !== 2 || !book.clips) throw new Error("Invalid batting index");
         filmPending = false;
         filmReady = { clips: book.clips, wardrobes: book.wardrobes, image };
+        pinFilm(filmReady);
         filmChanged();
       }).catch(() => {
         if (released || generation !== pictureLoadGeneration) return;
@@ -2270,13 +2292,19 @@
       if (!filmReady || !guardPage) prepareFilm();
       if (filmReady && !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return undefined;
       const clip = filmReady && filmReady.clips[shot];
-      const detailed = filmDetail && filmDetail.shot === shot;
-      if (clip && !detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
+      // The opening and shared pages carry the full pickup. Replacing the
+      // last take with an entire on-drive sheet at guard churned two large
+      // images per ball, even for a whole over of identical shots.
+      const pickup = shot === "onDrive" && tick <= 270;
+      const detailed = !pickup && filmDetail && filmDetail.shot === shot;
+      if (clip && !pickup && !detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
         filmLoading = shot;
         if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL(filmFile(shot + ".webp")));
         filmURLs.get(shot).then(url => loadImage(url)).then(image => {
           if (released || generation !== pictureLoadGeneration) return;
+          releaseFilm(filmDetail);
           filmDetail = { shot, image };
+          pinFilm(filmDetail);
           filmLoading = null;
           filmChanged();
         }).catch(() => {
@@ -2293,6 +2321,8 @@
           else if (tick < last.clock) at = Math.min(tick, last.shown);
           else at = last.shown;
         }
+        // Same four-tick margin around each pickup midpoint as the phone.
+        if (pickup && pickupTick !== null && Math.abs(tick-pickupTick) <= 19) at = pickupTick;
         let lo = 0, hi = rows.length - 1;
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
@@ -2301,7 +2331,7 @@
         }
         const row = at - rows[lo][0] < rows[hi][0] - at ? rows[lo] : rows[hi];
         if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
-            row[1]+row[3] > image.naturalWidth || row[2]+row[4] > image.naturalHeight) return null;
+            row[1]+row[3] > (image.naturalWidth || image.width) || row[2]+row[4] > (image.naturalHeight || image.height)) return null;
         const key = "batting-v2:" + shot + ":" + row[0] + ":" + quality;
         const size = { width: row[3], height: row[4] };
         const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
@@ -2314,6 +2344,7 @@
           picture = { key, image, size, cut };
         }
         // Only an image that actually reached the screen anchors a resolution change.
+        pickupTick = pickup ? row[0] : null;
         if (quality === "ready") compactPose = { shot, clock: tick, shown: row[0] };
         else if (last && (last.shot !== shot || (tick !== last.clock && at === tick))) compactPose = null;
         filmPictures.set(picture.key, picture);
@@ -2581,7 +2612,7 @@
       frame = core.resolveBatting(frame, filmPicture);
       const slot = frame && hasLiveSlot(frame);
       const supplied = batter === undefined ? live.current : batter;
-      const liveBatter = slot && supplied ? core.resolveBatting(supplied, filmPicture) : null;
+      const liveBatter = slot && supplied ? core.resolveBatting(supplied, filmPicture, true) : null;
       // Older field-only streams can leave a live slot empty. A current
       // phone promises a filmed striker before its first playable frame.
       if (!frame || (slot && !liveBatter && (supplied || (senderUsesFilm && on && !wholeSent && !rehearsing)))) {
@@ -3851,6 +3882,9 @@
       const ready = { t: "ready", scene: 1, pic: 1, card: 1, live: 1, setup: 1, whole: 1, predict: 1, shared: 1, inset: insetOff ? 0 : 1, steady: 1, refs: 1, ground: 1,
         held: options.heldKeep || 0, cards: options.heldCards ? options.heldCards() : [], screen: screenPixels(), version: VERSION, ua: navigator.userAgent, have };
       // A weak dongle: the phone sends frames and live batters at its pace.
+      // The phone may now omit the old body after each A command. Earlier
+      // senders still include it and earlier receivers never opt in.
+      if (senderUsesFilm) ready.film = 2;
       if (plan.weak) ready.weak = 1;
       // Receiver 116: a Chromecast Ultra's light plan (one opaque canvas); phones need do nothing about it.
       if (plan.light) ready.light = 1;
@@ -3911,6 +3945,7 @@
         case "hello":
           hasHello = true;
           senderUsesFilm = message.film === 2;
+          pickupTick = compactPose = null;
           if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           // Receiver 112: a new cast's photo layers are counted afresh (evictLayers).
           layerSession += 1; sessionOnMs = 0; lastLayerCheck = 0;
@@ -4153,7 +4188,8 @@
       pictureLoadGeneration += 1;
       filmPending = false;
       filmRetryAt = filmFailures = filmDraws = 0;
-      filmReady = filmLoading = filmDetail = guardPage = compactPose = null;
+      [guardPage, filmReady, filmDetail].forEach(releaseFilm);
+      filmReady = filmLoading = filmDetail = guardPage = compactPose = pickupTick = null;
       guardLoading = guardWaitingForShots = false;
       guardRetryAt = guardDraws = 0;
       filmPictures.clear();
