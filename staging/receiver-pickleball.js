@@ -47,7 +47,10 @@
   // `yb`, `ax`; core bannerBox).
   // Receiver 135 (Dec 8 2026): Glow Night's Tall picture (a split screen's half) on the tall camera, 1254 x 1254 like every
   // venue's (it was its own 1280 x 960 from a lower camera, squeezed into the square, its court off the players').
-  const RECEIVER_VERSION = 145;
+  // Receiver 146 (Dec 19 2026): boxing (testers) on its own channel (receiver-boxing.js, receiver-boxing-core.js; docs/design/
+  // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
+  // `game` may say boxing, which lets go of the other games' pictures.
+  const RECEIVER_VERSION = 146;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses

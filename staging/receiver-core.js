@@ -6,7 +6,9 @@
   "use strict";
 
   // Boxing's screens (fight, versusSetup, versus, versusResult) went with
-  // boxing (Oct 31 2026): an older tester build's fight state shows ready.
+  // the first boxing (Oct 31 2026): an older tester build's fight state shows
+  // ready. The boxing of Dec 2026 (receiver 146) has no screen here: it draws
+  // on its own channel (receiver-boxing.js) and only names itself in `game`.
   const validScreens = new Set([
     "ready", "positioning", "cricket", "result", "cricketDuelHandoff", "cricketDuelResult", "timingCheck"
   ]);
@@ -145,7 +147,8 @@
       cricketDuelResult: null,
       timingCheck: null,
       // Receiver 117: the game the player is in, when the phone names it (phones from receiver 117's change on); else null.
-      game: value.game === "cricket" || value.game === "pickleball" ? value.game : null
+      // Receiver 146: boxing too (testers' builds from Dec 2026; the older boxing's builds never sent `game`).
+      game: value.game === "cricket" || value.game === "pickleball" || value.game === "boxing" ? value.game : null
     };
 
     if (screen === "positioning") {
