@@ -122,13 +122,16 @@
   // MARK: Between two frames
 
   // What must be equal for two operations to be the same thing a moment apart, and so blend number by number.
+  // (A glove's ghost, fainter, is never the glove itself: as it changes picture on its way out they are of one frame.)
   function opShape(op) {
-    if (op.kind === "p" || op.kind === "f" || op.kind === "g") return op.kind + op.sheet + "/" + op.frame + "/" + (op.mirrored ? 1 : 0);
+    if (op.kind === "p" || op.kind === "f" || op.kind === "g") return op.kind + op.sheet + "/" + op.frame + "/" + (op.mirrored ? 1 : 0) + (op.kind === "g" && op.alpha < 1 ? "/ghost" : "");
     if (op.kind === "b") return "b" + op.burst + op.seed + "/" + op.count;
     if (op.kind === "P") return "P" + op.plate;
     return op.kind;
   }
 
+  // Two frames' heads further apart than this share of the picture's height are two places, not one man moving.
+  const CUT = 0.12;
   const mix = (a, b, u) => a + (b - a) * u;
   function blendOp(a, b, u) {
     const out = Object.assign({}, a);
@@ -154,7 +157,16 @@
       const op = a.ops[i], same = later.get(opShape(op)), partner = same && same.pop();
       out.ops[i] = partner ? blendOp(op, partner, u) : op;
     }
-    if (a.head && b.head) out.head = a.head.map((v, i) => mix(v, b.head[i], u));
+    if (a.head && b.head) {
+      out.head = a.head.map((v, i) => mix(v, b.head[i], u));
+      // A person whose picture changes on the way (seven to fourteen of them a punch) has no partner, but his head is on
+      // the same way in both frames (BoxingArt `carried`): the picture he is in goes with it, so he glides between two
+      // pictures as he does within one. A long way is a cut (to the canvas and back): there he stands until it comes.
+      const dx = b.head[0] - a.head[0], dy = b.head[1] - a.head[1];
+      if (Math.hypot(dx, dy) < a.crop.height * CUT) {
+        out.ops = out.ops.map((op, i) => (op.kind === "p" && op === a.ops[i] ? Object.assign({}, op, { x: op.x + dx * u, y: op.y + dy * u }) : op));
+      }
+    }
     if (a.mitt && b.mitt) out.mitt = a.mitt.map((v, i) => mix(v, b.mitt[i], u));
     return out;
   }
@@ -636,7 +648,10 @@
   // A frame's file under a plan: where it is, the file's own pixels to a sheet pixel, and what it costs decoded.
   function frameFile(manifest, plan, sheet, frame) {
     const spec = manifest && manifest.sheets && manifest.sheets[sheet], entry = spec && spec.frames[frame];
-    const set = entry && entry.files && entry.files[plan.set], folder = manifest && manifest.sets && manifest.sets[plan.set] ? manifest.sets[plan.set].folder : "";
+    const set = entry && entry.files && entry.files[plan.set];
+    // (This set does without some of the in-between pictures: another frame's file, and its place in its own cell.)
+    if (set && Array.isArray(set.same)) return set.same[0] === sheet && set.same[1] === frame ? null : frameFile(manifest, plan, set.same[0], set.same[1]);
+    const folder = manifest && manifest.sets && manifest.sets[plan.set] ? manifest.sets[plan.set].folder : "";
     if (!set) return null;
     const size = [Math.max(1, Math.round(set.size[0] * plan.resize)), Math.max(1, Math.round(set.size[1] * plan.resize))];
     return { key: frameKey(sheet, frame), url: folder + frameKey(sheet, frame) + ".webp", name: entry.name, trim: entry.trim, anchor: entry.anchor, fist: entry.fist || null, root: entry.root || null, size,
@@ -664,37 +679,68 @@
   }
   const platesOf = (manifest, sheets) => (Array.isArray(sheets) ? sheets : []).filter((name) => manifest && manifest.plates && manifest.plates[name]);
 
-  // What a frame's operations say will be drawn next, so it is decoded before it is: the rest of a short clip's sheet
-  // (a punch's four frames, the guard's loop), a pair's other half (`hit_left_1` and `_2`), the next frame of a
-  // knockdown, his fist for the punch he winds up, and, while a glove of the player's is on its way, what he does when
-  // it lands (the first frame of each hit, his block).
-  const FIST_FOR = { BoxingRivalJab: 0, BoxingRivalCross: 0, BoxingRivalLeadHook: 1, BoxingRivalRearHook: 1, BoxingRivalUppercut: 2 };
+  // What a frame's operations say will be drawn next, so it is decoded before it is. A move is a chain of pictures on
+  // several sheets (BoxingArt's clips, by the frames' names): the next few of whatever chain a picture is in, with the
+  // picture halfway between two where there is one; his fist for the punch he winds up; the player's arm at full reach
+  // once it is on its way, and what he does when it lands (the first pictures of each hit, his block coming up).
+  const CHAINS = [
+    "jab_t1 jab_w1 jab_load jab_w2 jab_u2 jab_t2 jab_reach jab_t3 jab_hit jab_t4 jab_back jab_t5",
+    "cross_t1 cross_load cross_w2 cross_u2 cross_t2 cross_reach cross_t3 cross_hit cross_t4 cross_back cross_t5",
+    "lhook_w1 lhook_u1 lhook_t1 lhook_load lhook_t2 lhook_swing lhook_t3 lhook_hit lhook_u4 lhook_v4 lhook_v5 lhook_u5 lhook_t5",
+    "rhook_w1 rhook_u1 rhook_t1 rhook_load rhook_t2 rhook_swing rhook_t3 rhook_u3 rhook_hit rhook_t4 rhook_v4 rhook_v5 rhook_u5 rhook_t5 rhook_w5",
+    "upper_u1 upper_w1 upper_v1 upper_t1 upper_load upper_w3 upper_v3 upper_u3 upper_t2 upper_rise upper_t3 upper_hit upper_v4 upper_u5 upper_u6 upper_t5",
+    "hit_left_c hit_left_1 hit_left_m hit_left_2 hit_left_r1 hit_left_rm hit_left_r2", "hit_left_rm hit_right_r2",
+    "hit_back_1 hit_back_m hit_back_2 hit_back_r1 hit_back_rl hit_back_rm hit_back_r2", "hit_body_1 hit_body_m hit_body_2 hit_body_r1 hit_body_rm hit_body_rr hit_body_r2",
+    "buckle_in buckle_m buckle fall_l fall_m fall_in fall down_1 down_2 kneel rise", "dazed_1 dazed_m1 dazed_1", "taunt_1 taunt_2 taunt_1",
+    "block_in block_1 block_2", "slip_left_in slip_left", "slip_right_in slip_right", "duck_in duck", "lean_back_in lean_back", "win_a win_b win_1", "nod_a nod_m nod", "beaten_l beaten_m beaten",
+    "mitt_straight_l_in mitt_straight_l", "mitt_straight_r_in mitt_straight_r", "mitt_hook_l_in mitt_hook_l", "mitt_hook_r_in mitt_hook_r", "mitt_upper_l_in mitt_upper_l", "mitt_upper_r_in mitt_upper_r",
+    "swing_l_0 swing_l_1 swing_l_in swing_l_2", "swing_r_0 swing_r_1 swing_r_in swing_r_2", "poke_in poke_1 poke_out poke_2", "cheer_a cheer", "rest_a rest", "ready_1 ready_2 ready_1"
+  ].map((chain) => chain.split(" "));
+  const AHEAD = 4;
+  const FIST_FOR = { jab: "fist_straight", cross: "fist_straight", lhook: "fist_hook", rhook: "fist_hook", upper: "fist_upper" };
+  const LANDS = ["hit_back_1", "hit_back_m", "hit_left_c", "hit_left_1", "hit_body_1", "block_in", "block_1"];
+  // Every frame's name -> [sheet, index] (the trainer's two waiting pictures are on two sheets: the big ones), once a manifest.
+  const indexes = new WeakMap();
+  function whereIs(manifest) {
+    if (indexes.has(manifest)) return indexes.get(manifest);
+    const where = new Map();
+    for (const sheet of Object.keys(manifest.sheets || {}).sort((a, b) => (b === "BoxingCoachReady") - (a === "BoxingCoachReady"))) {
+      manifest.sheets[sheet].frames.forEach((frame, index) => { if (!where.has(frame.name)) where.set(frame.name, [sheet, index]); });
+    }
+    indexes.set(manifest, where);
+    return where;
+  }
   function coming(ops, manifest) {
     const out = [], seen = new Set();
     const sheets = (manifest && manifest.sheets) || {};
+    if (!manifest) return out;
+    const where = whereIs(manifest);
     const add = (sheet, frame) => { const key = frameKey(sheet, frame); if (sheets[sheet] && sheets[sheet].frames[frame] && !seen.has(key)) { seen.add(key); out.push([sheet, frame]); } };
-    const named = (sheet, name) => { const at = sheets[sheet] ? sheets[sheet].frames.findIndex((f) => f.name === name) : -1; if (at >= 0) add(sheet, at); };
+    const named = (name) => { const at = where.get(name); if (at) add(at[0], at[1]); return !!at; };
     for (const op of ops) {
       if (op.kind !== "p" && op.kind !== "f" && op.kind !== "g") continue;
       const spec = sheets[op.sheet];
       if (!spec) continue;
       add(op.sheet, op.frame);
+      const name = spec.frames[op.frame] ? spec.frames[op.frame].name : "";
       if (op.kind === "g") {
-        const name = spec.frames[op.frame] ? spec.frames[op.frame].name : "";
-        if (name === "straight" || name === "hook" || name === "upper") {
-          for (const hit of ["hit_back_1", "hit_left_1", "hit_right_1", "hit_body_1"]) named("BoxingRivalHit", hit);
-          named("BoxingRivalDefend", "block_1");
-        }
+        if (/_half$/.test(name)) named(name.replace("_half", "_full"));
+        if (/_(half|full)$/.test(name)) LANDS.forEach(named);
         continue;
       }
-      if (spec.frames.length <= 5) spec.frames.forEach((frame, index) => add(op.sheet, index));
-      else {
-        const name = spec.frames[op.frame] ? spec.frames[op.frame].name : "";
-        const stem = name.replace(/_\d$/, "");
-        spec.frames.forEach((frame, index) => { if (frame.name.replace(/_\d$/, "") === stem) add(op.sheet, index); });
-        if (op.sheet === "BoxingRivalDown" && op.frame + 1 < spec.frames.length) add(op.sheet, op.frame + 1);
+      if (op.kind !== "p") continue;
+      const parts = name.split("+"), here = parts[parts.length - 1];
+      for (const chain of CHAINS) {
+        const at = chain.indexOf(here);
+        if (at < 0) continue;
+        if (parts.length > 1) named(here);
+        for (let i = at; i < Math.min(chain.length - 1, at + AHEAD); i += 1) {
+          if (!named(chain[i] + "+" + chain[i + 1])) named(chain[i + 1] + "+" + chain[i]);
+          named(chain[i + 1]);
+        }
+        const punch = here.split("_")[0], lands = chain.indexOf(punch + "_hit");
+        if (FIST_FOR[punch] && at <= lands) named(FIST_FOR[punch]);
       }
-      if (op.kind === "p" && FIST_FOR[op.sheet] !== undefined) add("BoxingRivalFist", FIST_FOR[op.sheet]);
     }
     return out;
   }

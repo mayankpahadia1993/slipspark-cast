@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 146;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 148;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',

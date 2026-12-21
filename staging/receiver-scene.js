@@ -1795,24 +1795,26 @@
         const gearShares = gearMask ? core.copyAtlasFrame(gearMask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
         core.copyAtlasFrame(dressingSheet(cut.atlas), cut, pixels.data);
         const readAt = performance.now();
-        // The tiny CPU kernel avoids long JS pixel loops on older TV browsers.
-        // Unsupported/blocked WebAssembly keeps the identical JS recipe. The
-        // Creator kit (its polish, and the helmet's stripes, which need the
-        // frame's width) is always the JS recipe's: the kernel says no to it.
-        const fast = window.RallycadeDye && window.RallycadeDye.dyeFrame(pixels.data, shares, look || null, gearShares, gearShares ? gear : null);
-        if (!fast) core.dyeFrame(pixels.data, shares, look || null, gearShares, gearShares ? gear : null, cut.width);
-        const dyedAt = performance.now();
-        c.putImageData(pixels, 0, 0);
-        counters.dressMax = Math.max(counters.dressMax, performance.now() - started);
-        counters.dressReadMax = Math.max(counters.dressReadMax, readAt - started);
-        counters.dressDyeMax = Math.max(counters.dressDyeMax, dyedAt - readAt);
-        counters.dressed += 1;
+        paintDressed(c, cut, pixels, shares, look || null, gearShares, gearShares ? gear : null, started, readAt);
       } catch (error) {
         report("kit", error);
         return null;
       }
       rememberDressed(id, made);
       return { image: made, size: drawn.size, key: id };
+    }
+
+    // Both batting views use the same compiled tints. Creator polish and
+    // stripes need the JS recipe, which also works when WASM is unavailable.
+    function paintDressed(c, cut, pixels, shares, look, gearMap, gear, started, readAt) {
+      const fast = window.RallycadeDye && window.RallycadeDye.dyeFrame(pixels.data, shares, look, gearMap, gear);
+      if (!fast) core.dyeFrame(pixels.data, shares, look, gearMap, gear, cut.width);
+      const dyedAt = performance.now();
+      c.putImageData(pixels, 0, 0);
+      counters.dressMax = Math.max(counters.dressMax, performance.now() - started);
+      counters.dressReadMax = Math.max(counters.dressReadMax, readAt - started);
+      counters.dressDyeMax = Math.max(counters.dressDyeMax, dyedAt - readAt);
+      counters.dressed += 1;
     }
 
     function rememberDressed(id, made) {
@@ -2143,7 +2145,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + "?v=145";
+    const filmFile = file => "batting-v2/" + file + "?v=148";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2240,6 +2242,7 @@
       made.width = cut.width;
       made.height = cut.height;
       try {
+        const started = performance.now();
         const c = made.getContext("2d", { willReadFrequently: true });
         const pixels = c.createImageData(cut.width, cut.height);
         core.copyAtlasFrame(page.pixels, cut, pixels.data);
@@ -2248,9 +2251,9 @@
         const mask = gearMap ? core.copyAtlasFrame(gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
         const wardrobes = page.wardrobes || (filmReady && filmReady.wardrobes);
         const wardrobe = style && wardrobes && wardrobes[style];
+        const readAt = performance.now();
         core.filmClothing(pixels.data, shares, mask, wardrobe, !!hasPads);
-        core.dyeFrame(pixels.data, shares, look, mask, gear, cut.width);
-        c.putImageData(pixels, 0, 0);
+        paintDressed(c, cut, pixels, shares, look, mask, gear, started, readAt);
         rememberDressed(id, made);
         return { key: id, image: made };
       } catch (error) {
@@ -2260,12 +2263,22 @@
       }
     }
 
+    // The walk-out can complete before the first live batter arrives. A
+    // coloured kit is already known at hello. Decode its shared layers
+    // during setup, in either order of hello and cricket selection.
+    function warmFilmKit() {
+      if (!filmReady || !cricketWanted || !senderUsesFilm || !helloKit || helloKit === "starter-whites") return;
+      filmMask(filmReady, "ready", "kit");
+      filmMask(filmReady, "ready", "gear");
+    }
+
     // Start on receipt of the first filmed batter, ahead of its draw. A
     // transient failure must not lock a whole innings to the old pieces.
     // Retry only while the sender still needs the take, never on a timer.
     function prepareFilm() {
       prepareGuard();
-      if (released || filmReady || filmPending || performance.now() < filmRetryAt) return;
+      if (released || filmPending || performance.now() < filmRetryAt) return;
+      if (filmReady) { warmFilmKit(); return; }
       const generation = pictureLoadGeneration;
       filmPending = true;
       const sheet = filmFile("ready.webp");
@@ -2278,6 +2291,7 @@
         filmPending = false;
         filmReady = { clips: book.clips, wardrobes: book.wardrobes, image };
         pinFilm(filmReady);
+        warmFilmKit();
         filmChanged();
       }).catch(() => {
         if (released || generation !== pictureLoadGeneration) return;
@@ -3946,7 +3960,6 @@
           hasHello = true;
           senderUsesFilm = message.film === 2;
           pickupTick = compactPose = null;
-          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           // Receiver 112: a new cast's photo layers are counted afresh (evictLayers).
           layerSession += 1; sessionOnMs = 0; lastLayerCheck = 0;
           if (window.RallycadeDye) window.RallycadeDye.prepare();
@@ -3974,6 +3987,7 @@
           wholeSent = false;
           // Receiver 60: the phone's kit, whose cached pieces load with the batter's.
           helloKit = typeof message.kit === "string" ? message.kit : null;
+          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           helloGround = groundKey(message.ground);
           // Receiver 85: a phone's new connection sends its pieces anew (Android every cast): each a new look's again.
           piecesHeld.clear();
