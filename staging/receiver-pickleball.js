@@ -50,7 +50,8 @@
   // Receiver 146 (Dec 19 2026): boxing (testers) on its own channel (receiver-boxing.js, receiver-boxing-core.js; docs/design/
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
-  const RECEIVER_VERSION = 146;
+  // Receiver 147: the near paddle can follow the newest frame while the court buffers.
+  const RECEIVER_VERSION = 147;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1110,7 +1111,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 3 };
+              paddle: 1, locker: 3, response: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;

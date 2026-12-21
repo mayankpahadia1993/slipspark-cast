@@ -207,6 +207,64 @@
     return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
   }
 
+  // Each full frame already carries the live player, including any crossfade.
+  // Swap that entire group (shadow + sprites) within its own viewport. A
+  // layout change, doubles or an incomplete frame uses the normal playout.
+  function playerGroups(ops) {
+    const groups = [];
+    let half = 0, views = 0;
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      if (!Array.isArray(op)) return null;
+      if (op[0] === "V") half = views++;
+      if (op[0] !== "p" || farSheet(op[1])) continue;
+      const start = i && ops[i - 1][0] === "S" ? i - 1 : i;
+      if (groups[half]) {
+        if (groups[half].end !== i) return null;
+        groups[half].end++;
+      } else groups[half] = { start, end: i + 1 };
+    }
+    return groups.length === (views || 1) && groups.length <= 2 && groups[0] ? groups : null;
+  }
+
+  function livePlayers(ops, latest) {
+    const from = playerGroups(latest), to = playerGroups(ops);
+    if (!from || !to || from.length !== to.length) return ops;
+    const next = ops.slice();
+    for (let i = to.length - 1; i >= 0; i--) {
+      next.splice(to[i].start, to[i].end - to[i].start, ...latest.slice(from[i].start, from[i].end));
+    }
+    return next;
+  }
+
+  function flash(frame) {
+    return frame && frame.o.some(o => Array.isArray(o) && (o[0] === "F" && o[4] > 0 || o[0] === "R" && o[5] > 0));
+  }
+
+  // Stay within one missing frame. Only extrapolate a ball that kept its
+  // depth slot and velocity through two intervals. The phone owns all hits.
+  function flight(frames, extra) {
+    const i = frames.length - 1, a = frames[i], b = frames[i - 1], c = frames[i - 2];
+    if (!c || extra <= 0 || flash(a) || flash(b) || flash(c) ||
+        a.o.length !== b.o.length || b.o.length !== c.o.length) return a.o;
+    const dt = a.s - b.s, prior = b.s - c.s;
+    if (dt < 12 || prior < 12 || dt > 85 || prior > 85) return a.o;
+    extra = Math.min(extra, dt, 40);
+    return a.o.map((op, j) => {
+      if (op[0] !== "B" || op[3] <= 0) return op;
+      const u = b.o[j], v = c.o[j];
+      if (u[3] <= 0 || v[3] <= 0 || opShape(op) !== opShape(u) || opShape(op) !== opShape(v)) return op;
+      const dx = (op[1] - u[1]) / dt, dy = (op[2] - u[2]) / dt;
+      if (Math.hypot(dx - (u[1] - v[1]) / prior, dy - (u[2] - v[2]) / prior) > 1.5) return op;
+      const lead = Math.min(extra, 450 / Math.hypot(dx, dy));
+      const result = op.slice();
+      for (const k of [1, 2, 4, 5, 10, 11]) {
+        if (Number.isFinite(op[k]) && Number.isFinite(u[k])) result[k] += (op[k] - u[k]) * (lead / dt);
+      }
+      return result;
+    });
+  }
+
   // Frames on the phone's clock, shown `delay` behind it. `add(frame, local)`
   // as each arrives (local: the TV's performance.now()); `at(local)` the
   // frame to draw now. Before the phone's `sync`, the first frame's arrival
@@ -217,6 +275,7 @@
     let huds = [];
     let offset = null, provisional = null;
     let delay = DELAY.start;
+    let fast = false, contact = -Infinity, contactAt = -Infinity;
     let late = [];
     let lateCount = 0, received = 0;
     // The match's first arrival (`DELAY.warmup`).
@@ -236,6 +295,15 @@
       // TV's own, not the trip's).
       add(frame, local, stalled) {
         if (!frame || !Number.isFinite(Number(frame.s)) || !Array.isArray(frame.o)) return false;
+        const latest = frames[frames.length - 1];
+        if (!latest || frame.s >= latest.s) {
+          fast = frame.q === 1;
+          if (!fast) { contact = -Infinity; }
+          else if (latest && offset !== null && flash(frame) && !flash(latest)) {
+            contact = frame.s;
+            contactAt = Math.max(contact, phoneTime(local));
+          }
+        }
         received += 1;
         if (offset === null && provisional === null) provisional = local - frame.s;
         if (firstLocal === null) firstLocal = local;
@@ -267,7 +335,12 @@
       // frame to blend toward and a margin, within DELAY's bounds.
       target(frameGap) {
         if (late.length < 8) return DELAY.start;
-        const want = percentile(late, 0.9) + (frameGap || 33) + DELAY.margin;
+        const tail = percentile(late, 0.9);
+        if (fast && offset !== null && late.length >= 20 && frameGap > 0 && frameGap <= 52 &&
+            tail <= 50 && tail >= 0 && tail - percentile(late, 0.1) <= 18) {
+          return Math.max(50, tail + frameGap * 0.5 + DELAY.margin);
+        }
+        const want = tail + (frameGap || 33) + DELAY.margin;
         return Math.max(DELAY.least, Math.min(DELAY.most, want));
       },
       // Moves the delay toward `target`, `dt` ms after the last time (one
@@ -288,14 +361,20 @@
       at(local) {
         const now = phoneTime(local);
         if (now === null || !frames.length) return null;
-        const t = now - delay;
+        // Show the authoritative contact immediately, then rebuild the buffer
+        // gradually. Holding a single impact frame for the entire delay stutters.
+        const t = contact !== -Infinity && contact <= now ? Math.max(now - delay, contact + Math.max(0, now - contactAt) * 0.75) : now - delay;
         let index = -1;
         for (let i = 0; i < frames.length; i += 1) if (frames[i].s <= t) index = i;
         const a = frames[Math.max(0, index)];
         const b = index >= 0 ? frames[index + 1] : null;
         let u = 0;
         if (b && b.s - a.s <= MAX_BLEND_GAP) u = Math.max(0, Math.min(1, (t - a.s) / (b.s - a.s)));
-        const ops = u > 0 ? blendOps(a.o, b.o, u) : a.o;
+        let ops = u > 0 ? blendOps(a.o, b.o, u) : a.o;
+        if (fast && !b && index >= 0 && offset !== null) ops = flight(frames, t - a.s);
+        const latest = frames[frames.length - 1];
+        if (fast && latest !== a && now >= latest.s && now - latest.s <= 240 && !flash(a))
+          ops = livePlayers(ops, latest.o);
         const push = u > 0 ? blendPush(a.k, b.k, u) : (a.k || null);
         let hud = null;
         for (const entry of huds) if (entry.s <= Math.max(t, a.s)) hud = entry.h;
@@ -303,7 +382,7 @@
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
         return { moment: t, frame: a, ops, push, hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
       },
-      reset() { frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
+      reset() { fast = false; contact = -Infinity; frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 
