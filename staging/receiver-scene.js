@@ -679,6 +679,7 @@
       // A weak dongle draws no bowler's-end inset (the phone leaves it out): neither the classic view nor a ground's.
       // Grounds: only the named one and its views, and then not the classic stadium's photos (a weak Chromecast keeps
       // one plate), nor the classic pictures its views stand in for (receiver 82).
+      const waitForLegacy = senderUsesFilm || (options.waitForGame && !hasHello);
       const wanted = (key) => {
         // Receiver 88 (Nov 12 2026): the bowler's-end view's whole plate is a full match's bowling only (the phone draws
         // its bowling view as the stadium's frames, docs/design/FULL_MATCH.md "TV v2"): loaded when a frame draws it,
@@ -687,7 +688,12 @@
         // Wait for the sender before spending startup decode slots on the
         // articulated batter. Film 2 supplies a whole pose. Keep these keys in
         // the manifest so an explicit fallback still loads through ensure().
-        if ((senderUsesFilm || (options.waitForGame && !hasHello)) && /^(stroke|batting)-/.test(key)) return false;
+        // Both filmed senders also use stadium-ground, never the old photo
+        // with painted fielders. A legacy hello restores the original queue.
+        if (waitForLegacy && /^(stroke|batting|wardrobe|stadium-backdrop)-/.test(key)) return false;
+        // The scorecard releases the rest of the queue. Do not fill the
+        // rematch with unrelated pictures cached by earlier phones.
+        if (waitForLegacy && !bundled.has(key) && !isStart(key)) return false;
         if (insetOff && (/^bowler-end-/.test(key) || viewKind(key) === "inset")) return false;
         if (/^ground-/.test(key)) return key === preloadGround || viewKind(key) !== null;
         if (preloadGround && /^stadium-(ground|backdrop)-/.test(key)) return false;
@@ -2303,6 +2309,17 @@
       filmMask(filmReady, "ready", "gear");
     }
 
+    // On the light plan decode the 4 MP WebP straight into the bitmap the
+    // TV keeps. Avoid queuing a second full image decode ahead of the field.
+    // A kept URL is local. Older decoders can still use the image path.
+    function loadShotPage(url) {
+      if (!plan.light || !canBitmap) return loadImage(url);
+      return fetch(url).then(response => {
+        if (!response.ok) throw new Error("Shot sheet unavailable");
+        return response.blob();
+      }).then(blob => window.createImageBitmap(blob)).catch(() => loadImage(url));
+    }
+
     // Start on receipt of the first filmed batter, ahead of its draw. A
     // transient failure must not lock a whole innings to the old pieces.
     // Retry only while the sender still needs the take, never on a timer.
@@ -2314,14 +2331,19 @@
       filmPending = true;
       const sheet = filmFile("ready.webp");
       Promise.all([
-        fetch(filmFile("index.json")).then(response => response.ok ? response.json() : null),
-        filmFailures ? loadImage(sheet) : keptURL(sheet).then(url => loadImage(url))
+        fetch(filmFile("index.json")).then(response => response.ok ? response.json() : null).catch(() => null),
+        filmFailures ? loadShotPage(sheet) : keptURL(sheet).then(loadShotPage)
       ]).then(([book, image]) => {
-        if (released || generation !== pictureLoadGeneration) return;
-        if (!book || book.version !== 2 || !book.clips) throw new Error("Invalid batting index");
+        const stale = released || generation !== pictureLoadGeneration;
+        if (stale || !book || book.version !== 2 || !book.clips) {
+          if (image.close) image.close();
+          if (stale) return;
+          throw new Error("Invalid batting index");
+        }
         filmPending = false;
         filmReady = { clips: book.clips, wardrobes: book.wardrobes, image };
-        pinFilm(filmReady);
+        if (image.close) warmShots(filmReady);
+        else pinFilm(filmReady);
         warmFilmKit();
         filmChanged();
       }).catch(() => {
