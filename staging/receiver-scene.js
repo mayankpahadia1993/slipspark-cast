@@ -844,6 +844,7 @@
     // What a key draws from: a picture's own image or bitmap, or a sprite's atlas; null for a canvas (nothing to decode)
     // or a picture not here.
     function warmSource(key) {
+      if (filmReady && key === filmReady) return filmReady.image;
       const image = images.get(key);
       if (!image) return null;
       const source = image.sprite ? (image.sheet ? image.sheet.bitmap || image.sheet.image : null) : bitmaps.get(key) || image;
@@ -2161,11 +2162,18 @@
     let compactPose = null, pickupTick = null;
     let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
 
+    // The live A cue has no image key for coldSources(). Upload the shared
+    // shot texture once while the high-detail guard is still on screen.
+    function warmShots(page) {
+      if (page !== filmReady || !plan.light || tune.cold !== 1 || released) return;
+      if (on) queueLateWarm(page);
+      else warmUpload(page.image);
+    }
     // A decoded HTMLImageElement is discardable. On an Ultra a draw can
     // otherwise decode the whole 4 MP WebP again, even for a single crop.
     // Keep just the guard, the common page and (on larger TVs) one take.
     function pinFilm(page) {
-      if (!canBitmap) return;
+      if (!canBitmap) { warmShots(page); return; }
       const image = page.image;
       Promise.resolve().then(() => window.createImageBitmap(image)).then(bitmap => {
         if ((page !== filmReady && page !== filmDetail && page !== guardPage) ||
@@ -2174,7 +2182,7 @@
           return;
         }
         page.image = bitmap;
-      }).catch(() => {}); // Keep the decoded image on older browsers.
+      }).catch(() => {}).then(() => warmShots(page)); // Older browsers keep the decoded image.
     }
     function releaseFilm(page) {
       if (page && page.image.close) page.image.close();
@@ -2184,6 +2192,23 @@
       artEpoch += 1;
       if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
       needsRedraw = true;
+    }
+
+    // The plain guard is drawn from the photograph. Reading back all three
+    // layers stalls the Ultra on its first frame. Keep the masks decoded so
+    // a change of striker can still dress the very first frame synchronously.
+    function guardPixels(page) {
+      if (page.pixels) return true;
+      if (performance.now() < guardRetryAt) return false;
+      const [kit, gear] = page.layers;
+      try {
+        Object.assign(page, { pixels: readbackSource(page.image), kit: readbackSource(kit), gear: readbackSource(gear), layers: null });
+        return true;
+      } catch (error) {
+        guardRetryAt = performance.now() + 3000;
+        report("gear", error);
+        return false;
+      }
     }
 
     // The Ultra can keep the detailed opening pose without loading a full HD shot.
@@ -2197,8 +2222,8 @@
         if (released || generation !== pictureLoadGeneration) return;
         if (![kit, gear].every(layer => layer.naturalWidth === image.naturalWidth && layer.naturalHeight === image.naturalHeight))
           throw new Error("Mismatched batting guard layers");
-        guardPage = { image, pixels: readbackSource(image), kit: readbackSource(kit), gear: readbackSource(gear),
-          wardrobes: pack.wardrobes, rows: pack.rows };
+        guardPage = { image, layers: [kit, gear], wardrobes: pack.wardrobes, rows: pack.rows };
+        warmFilmKit();
         pinFilm(guardPage);
         filmChanged();
       }).catch(() => {
@@ -2271,7 +2296,9 @@
     // coloured kit is already known at hello. Decode its shared layers
     // during setup, in either order of hello and cricket selection.
     function warmFilmKit() {
-      if (!filmReady || !cricketWanted || !senderUsesFilm || !helloKit || helloKit === "starter-whites") return;
+      if (!cricketWanted || !senderUsesFilm || !helloKit || helloKit === "starter-whites") return;
+      if (guardPage && guardPage.layers) guardPixels(guardPage);
+      if (!filmReady) return;
       filmMask(filmReady, "ready", "kit");
       filmMask(filmReady, "ready", "gear");
     }
@@ -2355,6 +2382,7 @@
         const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
         let picture;
         if (look || gear) {
+          if (page === guardPage && !guardPixels(page)) return null;
           const worn = dressedFilm(page, name, key, cut, look, gear, style);
           if (!worn) return null;
           picture = { ...worn, size };
