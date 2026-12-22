@@ -2378,18 +2378,18 @@
           if (generation === pictureLoadGeneration) { filmErrors.add(shot); filmLoading = null; }
         });
       }
-      function frameFrom(page, name, rows, quality) {
+      function frameFrom(page, name, rows, quality, fixedTick) {
         if (!page || !Array.isArray(rows) || !rows.length) return null;
         const image = page.image;
-        let at = tick;
+        let at = fixedTick === undefined ? tick : fixedTick;
         const last = compactPose;
-        if (quality !== "ready" && last && last.shot === shot) {
+        if (fixedTick === undefined && quality !== "ready" && last && last.shot === shot) {
           if (tick > last.clock) at = Math.max(tick, last.shown);
           else if (tick < last.clock) at = Math.min(tick, last.shown);
           else at = last.shown;
         }
         // Same four-tick margin around each pickup midpoint as the phone.
-        if (pickup && pickupTick !== null && Math.abs(tick-pickupTick) <= 19) at = pickupTick;
+        if (fixedTick === undefined && pickup && pickupTick !== null && Math.abs(tick-pickupTick) <= 19) at = pickupTick;
         let lo = 0, hi = rows.length - 1;
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
@@ -2411,13 +2411,16 @@
         } else {
           picture = { key, image, size, cut };
         }
+        filmPictures.set(picture.key, picture);
+        // Fixed body pieces must not advance the pickup clock or count as extra poses.
+        if (fixedTick !== undefined) return { key: picture.key, row };
         // Only an image that actually reached the screen anchors a resolution change.
         pickupTick = pickup ? row[0] : null;
         if (quality === "ready") compactPose = { shot, clock: tick, shown: row[0] };
         else if (last && (last.shot !== shot || (tick !== last.clock && at === tick))) compactPose = null;
-        filmPictures.set(picture.key, picture);
         filmDraws++;
-        return { key: picture.key, row };
+        return { key: picture.key, row,
+          part: pickup ? t => frameFrom(page, name, rows, quality, t) : null };
       }
       if (detailed) {
         const picture = frameFrom(filmDetail, shot, clip.frames, "hd");

@@ -471,6 +471,54 @@
       [P(x + h * 0.06), P(y + h * 0.05)], [0, 0], -1]);
   }
 
+  // Source pixels on the guard sheet: shirt, exposed pads, then sleeve to blade
+  // for each of the ten pickup rows. Kept in sync with both apps by a parity test.
+  const GUARD_OUTLINES = [
+    [0,0,118,0,118,53,97,61,81,87,71,103,66,112,55,136,57,139,31,131,0,116],
+    [0,116,29,122,34,124,53,132,55,138,70,146,82,158,108,166,121,171,121,312,0,312],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [60,64,103,57,119,107,119,312,58,312,59,280,70,205,91,178,79,170,78,155,65,144,62,132,59,132,65,110,66,92],
+    [58,64,103,57,120,106,120,307,66,307,68,263,74,220,91,178,79,170,78,155,65,144,62,132,62,140,61,117,63,92],
+    [56,72,96,63,120,105,120,306,76,306,79,253,84,199,89,188,91,164,83,153,65,142,54,131,56,117,58,94],
+    [56,72,96,63,130,103,130,306,94,306,94,214,93,181,87,164,84,150,61,138,48,129,49,107],
+    [56,72,96,63,138,100,138,308,100,308,99,197,97,168,88,151,84,144,64,138,44,128,43,101],
+    [56,72,96,63,139,86,139,171,95,166,82,147,76,134,58,131,35,120,34,99],
+    [56,72,96,63,135,88,135,157,83,157,76,126,47,120,32,113,29,100],
+  ];
+
+  function plantedGuard(entry, shot, tick, follow) {
+    if (shot !== "onDrive" || tick > 270 || !entry.part || !isArray(follow) ||
+        follow.length !== 3 || follow[2] !== 1 ||
+        !follow.every(v => Number.isFinite(v) && Math.abs(v) <= 1000)) return null;
+    const at = entry.row[0];
+    if (at < 0 || at > 270 || at % 30 !== 0) return null;
+    const shirt = at === 0 ? entry : entry.part(0);
+    const pads = at === 240 ? entry : entry.part(240);
+    if (!shirt || !pads || shirt.row[0] !== 0 || pads.row[0] !== 240) return null;
+    return { shirt, pads, arm:2+at/30 };
+  }
+
+  // Rotate the photographed arm around the shoulder. Use the same affine map
+  // for its cutout and texture, also when the striker is mirrored.
+  function guardPiece(ops, clips, alpha, m, tile, index, angle = 0, lift = 0) {
+    const r = tile.row, sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const x = r[5]/10000-.022, y = r[6]/10000-.203;
+    const px = .022+c*x-s*y, py = .203+lift+s*x+c*y;
+    const a = sx*(m[0]*c+m[2]*s), b = sx*(m[1]*c+m[3]*s);
+    const u = sy*(m[2]*c-m[0]*s), v = sy*(m[3]*c-m[1]*s);
+    const tx = m[4]+(m[0]*px+m[2]*py)/1000, ty = m[5]+(m[1]*px+m[3]*py)/1000;
+    const points = GUARD_OUTLINES[index], path = [];
+    for (let j=0; j<points.length; j+=2) {
+      const i = points[j], k = points[j+1];
+      path.push(tx+(a*i+u*k)/1000,ty+(b*i+v*k)/1000);
+    }
+    const clip = clips.push([["M"+"L".repeat(points.length/2-1)+"Z",path,0]])-1;
+    ops.push(["i",alpha,0,tile.key,[a,b,u,v,tx,ty],-1,clip]);
+  }
+
   // A frame from the phone: `s` its moment (phone milliseconds), `o` the
   // commands, `fl` filter lists, `cl` clip lists, `h` the HUD when it changed,
   // `p` when the camera saw the pose its batter follows (phone milliseconds;
@@ -502,11 +550,13 @@
       if (entry === undefined) continue; // A future take this receiver does not know.
       if (!entry) return null; // Keep the preceding picture, including its score and ball.
       const r = entry.row, x = r[5]/10000, y = r[6]/10000;
+      const follow = op[8];
+      const guard = plantedGuard(entry, shot, tick, follow);
       // A negotiated live cue is the entire batter. Ground the feet of the
       // actual TV photograph, including when the phone is on a finer row.
       // Older senders already supplied all three shadows before the marker.
       if (live && count === 0 && frame.o.length === 1) {
-        const [ax, ay, bx, by] = r.slice(9);
+        const [ax, ay, bx, by] = (guard ? guard.pads.row : r).slice(9);
         function shadow(cx, cy, rx, ry, opacity) {
           const [cmd, path] = insetEllipse(cx, cy, rx, ry);
           // Row positions and matrix coefficients are both in ten-thousandths.
@@ -522,11 +572,21 @@
         shadow(ax, ay+10, 690, 130, 380);
         shadow(bx, by+10, 690, 130, 380);
       }
+      if (guard) {
+        if (clips === frame.cl) clips = (frame.cl || []).slice();
+        guardPiece(ops, clips, alpha, m, guard.pads, 1);
+        guardPiece(ops, clips, alpha, m, guard.shirt, 0);
+        guardPiece(ops, clips, alpha, m, entry, guard.arm, -1.15*follow[0]/10000,
+                   Math.max(-.017, Math.min(.002, .2*follow[1]/10000)));
+        i += count;
+        continue;
+      }
       const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
       // Linear coefficients on the wire are ten-thousandths, translations tenths.
       const transform = [m[0]*sx, m[1]*sx, m[2]*sy, m[3]*sy,
         m[4] + (m[0]*x + m[2]*y)/1000, m[5] + (m[1]*x + m[3]*y)/1000];
-      const follow = op[8];
+      // Two numbers are the older flexible cue. The explicit third value
+      // opts into a planted body, including at a perfectly still wrist.
       if (Array.isArray(follow) && follow.length === 2 &&
           follow.every(v => Number.isFinite(v) && Math.abs(v) <= 1000) && (follow[0] || follow[1])) {
         if (clips === frame.cl) clips = (frame.cl || []).slice();
