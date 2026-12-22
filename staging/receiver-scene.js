@@ -684,6 +684,10 @@
         // its bowling view as the stadium's frames, docs/design/FULL_MATCH.md "TV v2"): loaded when a frame draws it,
         // never with an innings' pictures. A ground's own (ground-<id>-bowler-end-*) is another ground's picture already.
         if (/^bowler-end-plate-/.test(key)) return false;
+        // Wait for the sender before spending startup decode slots on the
+        // articulated batter. Film 2 supplies a whole pose. Keep these keys in
+        // the manifest so an explicit fallback still loads through ensure().
+        if ((senderUsesFilm || (options.waitForGame && !hasHello)) && /^(stroke|batting)-/.test(key)) return false;
         if (insetOff && (/^bowler-end-/.test(key) || viewKind(key) === "inset")) return false;
         if (/^ground-/.test(key)) return key === preloadGround || viewKind(key) !== null;
         if (preloadGround && /^stadium-(ground|backdrop)-/.test(key)) return false;
