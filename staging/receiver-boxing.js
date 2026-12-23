@@ -92,7 +92,7 @@
 .bx-mid { position: absolute; left: 50%; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); white-space: nowrap; }
 .bx-line { top: 592px; height: 60px; padding: 0 28px; border-radius: 30px; flex-direction: row; align-items: center; font-size: 28px; font-weight: 900; letter-spacing: 2px; }
 .bx-hud[data-mode="shadow"] .bx-line { top: 470px; }
-.bx-tell { top: 372px; padding: 6px 44px 20px; border-radius: 46px; gap: 8px; }
+.bx-tell { top: 434px; padding: 6px 44px 20px; border-radius: 46px; gap: 8px; }
 .bx-tell-row { display: flex; align-items: center; gap: 20px; }
 .bx-tell-row i { width: 58px; height: 58px; color: var(--gold); }
 .bx-tell-row strong { font-size: 104px; font-weight: 900; line-height: 1.05; }
@@ -121,7 +121,7 @@
 .bx-rise i { width: 15px; height: 30px; border-radius: 8px; background: rgba(255,255,255,.25); }
 .bx-rise i.on { background: var(--lime); }
 .bx-rule b { color: var(--lime); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.bx-banner { position: absolute; left: 0; right: 0; top: 368px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bx-banner { position: absolute; left: 0; right: 0; top: 434px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .bx-banner span { font-size: 26px; font-weight: 900; letter-spacing: 4.4px; color: var(--lime); }
 .bx-banner strong { font-size: 140px; font-weight: 900; line-height: 1; }
 .bx-banner em { font-style: normal; font-size: 27px; font-weight: 900; letter-spacing: 5px; color: rgba(255,255,255,.75); }

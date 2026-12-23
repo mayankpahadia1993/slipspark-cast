@@ -556,10 +556,10 @@
       const age = (c - Number(h.wd.at)) / 1000;
       if (age >= 0 && age < WORD_SECONDS) {
         // Beside his head on the side the glove did not come from (the word's near edge a head's radius and a quarter
-        // from its middle, so its letters never reach his face), in the middle (under the tell's card, over his trunks:
-        // the phone's 0.56 is where that card stands on a TV), or a little above the mitt. `anchor`: which part of the
-        // word stands at `x`.
-        let at = [0.5, 0.745], anchor = "centre";
+        // from its middle, so its letters never reach his face), beside the card under his chin (DODGED and BLOCKED: a step
+        // away his chin comes down to 0.6 of the height, so the card and the line fill all there is under it), or a little
+        // above the mitt. `anchor`: which part of the word stands at `x`.
+        let at = [0.73, 0.71], anchor = "left";
         const spot = (point) => { const p = onScreen(point, frame, width, height); return [p[0] / width, p[1] / height]; };
         if ((h.wd.k === "hl" || h.wd.k === "hr") && frame) {
           const side = h.wd.k === "hr" ? 1 : -1;
