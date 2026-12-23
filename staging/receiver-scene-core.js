@@ -104,6 +104,10 @@
   const GRIP_OPACITY = 0.88;
   const GRIP_SHADE = [0.55, 0.9];
 
+  function filmStyle(value) {
+    return ["alpine-puffer", "street-casual", "monsoon-shell"].includes(value) ? value : "";
+  }
+
   // The look as one string ("740,110,160|980,860,620|-"), or null.
   function readLook(value) {
     if (!isArray(value) || value.length !== 3) return null;
@@ -545,7 +549,7 @@
         if (kind !== "i" && kind !== "f" && kind !== "s") { valid = false; break; }
       }
       if (!valid) continue;
-      const style = ["alpine-puffer", "street-casual", "monsoon-shell"].includes(op[9]) ? op[9] : "";
+      const style = filmStyle(op[9]);
       const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]), style);
       if (entry === undefined) continue; // A future take this receiver does not know.
       if (!entry) return null; // Keep the preceding picture, including its score and ball.
@@ -1779,7 +1783,7 @@
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, dyeFrame, filmClothing, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, dyeFrame, filmClothing, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };
