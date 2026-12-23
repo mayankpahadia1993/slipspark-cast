@@ -2156,7 +2156,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + "?v=148";
+    const filmFile = file => "batting-v2/" + file + "?v=153";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
