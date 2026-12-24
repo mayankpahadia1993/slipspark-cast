@@ -1150,7 +1150,7 @@
       if (wholeSent || !on || guardWaitingForShots || counters.missing !== missingBefore) return;
       // An empty walk-out can otherwise release ball one before the kit.
       // If setup stalls, keep the existing phone and receiver timeouts.
-      if (matchWear && cricketWanted && senderUsesFilm && !(filmReady && filmReady.outfit && filmReady.outfit.ready)) {
+      if (matchWear && cricketWanted && senderUsesFilm && !shotKitReady()) {
         if (matchWear.waitSince == null) matchWear.waitSince = performance.now();
         if (performance.now() - matchWear.waitSince < 3000) return;
       }
@@ -1720,8 +1720,28 @@
     // immediately. The three photographs and six masks remain under 70 MiB.
     function readbackSource(image) {
       const source = document.createElement("canvas");
-      source.width = image.naturalWidth || image.width;
-      source.height = image.naturalHeight || image.height;
+      const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+      // Tizen 4 clips a large canvas to the display. Reading every pixel
+      // also blocks clock sync, and keeping only the HTML image triggers a
+      // fresh decode at contact. Retain small canvases and read just the pose.
+      const crop = options.cropLargeSheets && (width > 1280 || height > 720);
+      if (crop) {
+        const tiles = [];
+        for (let y = 0; y < height; y += 1024) {
+          for (let x = 0; x < width; x += 1024) {
+            const tile = document.createElement("canvas");
+            tile.width = Math.min(1024, width - x);
+            tile.height = Math.min(1024, height - y);
+            const c = tile.getContext("2d", { willReadFrequently: true });
+            c.drawImage(image, x, y, tile.width, tile.height, 0, 0, tile.width, tile.height);
+            c.getImageData(0, 0, 1, 1); // Commit the decode while the field is loading.
+            tiles.push({ tile, x, y });
+          }
+        }
+        return { width, height, tiles };
+      }
+      source.width = width;
+      source.height = height;
       try {
         const c = source.getContext("2d", { willReadFrequently: true });
         c.drawImage(image, 0, 0);
@@ -1729,8 +1749,25 @@
         return { width: source.width, height: source.height, data: pixels.data };
       } finally { zeroCanvas(source); }
     }
+    function copyDressing(c, source, cut, target) {
+      if (!source.tiles) return core.copyAtlasFrame(source, cut, target);
+      const { x, y, w, h, ox, oy, width, height } = cut;
+      c.clearRect(0, 0, width, height);
+      for (const part of source.tiles) {
+        const left = Math.max(x, part.x), top = Math.max(y, part.y);
+        const cw = Math.min(x + w, part.x + part.tile.width) - left;
+        const ch = Math.min(y + h, part.y + part.tile.height) - top;
+        if (cw > 0 && ch > 0) c.drawImage(part.tile, left - part.x, top - part.y, cw, ch,
+          ox + left - x, oy + top - y, cw, ch);
+      }
+      target.set(c.getImageData(0, 0, width, height).data);
+      return target;
+    }
     function releasePixels(source) {
-      if (source) { source.data = null; source.width = 0; source.height = 0; }
+      if (!source) return;
+      if (source.tiles) source.tiles.forEach(part => zeroCanvas(part.tile));
+      source.tiles = source.data = null;
+      source.width = source.height = 0;
     }
     const dressingSheets = new Map();
     function dressingSheet(id) {
@@ -1814,9 +1851,9 @@
         // The stadium and its layers retain their existing drawing settings.
         const c = made.getContext("2d", { willReadFrequently: true });
         const pixels = c.createImageData(cut.width, cut.height);
-        const shares = mask ? core.copyAtlasFrame(mask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
-        const gearShares = gearMask ? core.copyAtlasFrame(gearMask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
-        core.copyAtlasFrame(dressingSheet(cut.atlas), cut, pixels.data);
+        const shares = mask ? copyDressing(c, mask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
+        const gearShares = gearMask ? copyDressing(c, gearMask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
+        copyDressing(c, dressingSheet(cut.atlas), cut, pixels.data);
         const readAt = performance.now();
         paintDressed(c, cut, pixels, shares, look || null, gearShares, gearShares ? gear : null, started, readAt);
       } catch (error) {
@@ -2211,6 +2248,7 @@
     }
     function releaseFilm(page) {
       discardWear(page);
+      if (page && options.cropLargeSheets) [page.pixels, page.kit, page.gear].forEach(releasePixels);
       if (page && page.image.close) page.image.close();
     }
 
@@ -2301,10 +2339,10 @@
     function paintFilm(c, page, cut, { clothes, gearMap }, look, gear, style, x = 0, y = 0) {
       const started = performance.now();
       const pixels = c.createImageData(cut.width, cut.height);
-      core.copyAtlasFrame(page.pixels, cut, pixels.data);
+      copyDressing(c, page.pixels, cut, pixels.data);
       const shares = new Uint8ClampedArray(pixels.data.length);
-      if (clothes) core.copyAtlasFrame(clothes, cut, shares);
-      const mask = gearMap ? core.copyAtlasFrame(gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
+      if (clothes) copyDressing(c, clothes, cut, shares);
+      const mask = gearMap ? copyDressing(c, gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
       const wardrobes = page.wardrobes || (filmReady && filmReady.wardrobes);
       const wardrobe = style && wardrobes && wardrobes[style];
       const readAt = performance.now();
@@ -2317,7 +2355,10 @@
       const look = core.readLook(rgb), gear = core.readGear(equipment), style = core.filmStyle(wardrobe);
       const id = wearKey(look, gear, style);
       if (matchWear && matchWear.id === id) return;
-      if (matchWear) [guardPage, filmReady].forEach(discardWear);
+      if (matchWear) {
+        [guardPage, filmReady].forEach(discardWear);
+        if (filmReady) filmReady.preparedWear = null;
+      }
       matchWear = look || gear ? { id, look, gear, style } : null;
     }
 
@@ -2392,11 +2433,65 @@
       }
     }
 
+    // Receiver 159, #1011. If play catches setup, do not hold the ball and
+    // field behind hundreds of unrelated poses. Keep a finished strip and
+    // colour missing poses from the same pixels and masks. discardWear also
+    // invalidates any scheduled idle callback. A different kit starts fresh.
+    function startLiveKit() {
+      if (options.onDemandFilm || matchWear.started) return;
+      matchWear.started = true;
+      for (const page of [guardPage, filmReady]) {
+        if (page && page.outfit && !page.outfit.ready) discardWear(page);
+      }
+      warmFilmKit();
+    }
+
+    function shotKitReady() {
+      if (!filmReady) return false;
+      return filmReady.outfit ? filmReady.outfit.ready : filmReady.preparedWear === matchWear.id;
+    }
+
+    // Tizen 4 can spend a frame waiting on multiple GPU reads for the first
+    // contact. Use positioning time for the approach and contact band of the
+    // common drives. One small pose per turn, never on the path of a live ball.
+    function warmFirstContact(page, wear) {
+      if (!options.cropLargeSheets || on || page.warming === wear.id) return;
+      page.warming = wear.id;
+      const jobs = [];
+      for (const shot of ["straightDrive", "coverDrive", "onDrive", "pull"]) {
+        const clip = page.clips[shot];
+        if (!clip || !Array.isArray(clip.ready)) continue;
+        for (const row of clip.ready) {
+          if (row[0] >= 370 && row[0] <= 560) jobs.push([shot, row]);
+        }
+      }
+      const generation = pictureLoadGeneration;
+      function step() {
+        if (released || generation !== pictureLoadGeneration || filmReady !== page ||
+            matchWear !== wear || !cricketWanted || on || !jobs.length) return;
+        const [shot, row] = jobs.shift();
+        const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+        dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
+          cut, wear.look, wear.gear, wear.style);
+        if (jobs.length) window.setTimeout(step, 45);
+      }
+      window.setTimeout(step, 45);
+    }
+
     function warmFilmKit() {
       if (!cricketWanted || !senderUsesFilm) return;
       if (matchWear) {
-        if (guardPage && guardPixels(guardPage)) prepareOutfit(guardPage, "guard", guardPage.rows);
+        if (guardPage && guardPixels(guardPage) && !matchWear.started) prepareOutfit(guardPage, "guard", guardPage.rows);
         if (filmReady && !filmReady.outfit) {
+          // The same bounded pose cache serves packaged TVs and late Cast kits.
+          if (options.onDemandFilm || matchWear.started) {
+            if (matchWear.started && filmReady.preparedWear === matchWear.id) return;
+            if (wearLayers(filmReady, "ready", matchWear.look, matchWear.gear)) {
+              filmReady.preparedWear = matchWear.id;
+              warmFirstContact(filmReady, matchWear);
+            }
+            return;
+          }
           if (!filmReady.rows) filmReady.rows = Object.values(filmReady.clips).reduce((rows, clip) => rows.concat(clip.ready), []);
           prepareOutfit(filmReady, "ready", filmReady.rows);
         }
@@ -2466,6 +2561,7 @@
       // like a light receiver. Avoid downloading and tinting a new 4 MP
       // layer on a shot change. Whites keep the original detail path.
       const prepared = matchWear && matchWear.id === wearKey(look, gear, style);
+      if (prepared && on && !rehearsing) startLiveKit();
       const detailed = !prepared && !pickup && filmDetail && filmDetail.shot === shot;
       if (clip && !prepared && !pickup && !detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
         filmLoading = shot;
@@ -4452,7 +4548,7 @@
       senderUsesFilm = hadFilm;
       announcedWear = hadWear;
       matchWear = coming;
-      if (matchWear) matchWear.waitSince = null;
+      if (matchWear) { matchWear.waitSince = null; matchWear.started = false; }
       loading.clear();
       warmed.clear();
       preloadQueue = [];

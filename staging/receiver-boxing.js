@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 158;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 159;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -303,6 +303,7 @@
       if (blobs.has(key)) return Promise.resolve(blobs.get(key));
       if (fetching.has(key)) return fetching.get(key);
       const from = base + url + "?v=" + RECEIVER_VERSION, mine = epoch;
+      if (options.localImages) return Promise.resolve(from);
       const once = () => fetch(from).then((response) => { if (!response.ok) throw new Error("fetch " + url + " " + response.status); return response.blob(); });
       const done = () => { if (fetching.get(key) === wait) fetching.delete(key); };
       // A file that did not come is asked for once more (a Chromecast just after a deploy).
@@ -317,8 +318,8 @@
       if (images.has(key)) return images.get(key);
       const image = new Image();
       image.decoding = "async";
-      const url = URL.createObjectURL(blob);
-      urls.push(url);
+      const url = options.localImages ? blob : URL.createObjectURL(blob);
+      if (!options.localImages) urls.push(url);
       image.onload = () => { generation += 1; };
       image.src = url;
       images.set(key, image);

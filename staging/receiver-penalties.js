@@ -148,6 +148,7 @@
     const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
     // Fetched, and asked for twice more if it did not come (a Chromecast just after a deploy).
     function get(url, kind, tries) {
+      if (options.localImages && kind === "blob") return Promise.resolve(base + url);
       return fetch(base + url + VERSION_AT + version).then((response) => { if (!response.ok) throw new Error("fetch " + url + " " + response.status); return response[kind](); })
         .catch((error) => { if (tries <= 0) throw error; return later(600).then(() => get(url, kind, tries - 1)); });
     }
@@ -157,9 +158,9 @@
         return wanted.then((image) => ({ image, width: image.width, height: image.height }));
       }
       return new Promise((ok, no) => {
-        const image = new Image(), url = URL.createObjectURL(blob);
-        image.onload = () => { URL.revokeObjectURL(url); ok({ image, width: image.naturalWidth, height: image.naturalHeight }); };
-        image.onerror = () => { URL.revokeObjectURL(url); no(new Error("picture " + file.key)); };
+        const image = new Image(), url = options.localImages ? blob : URL.createObjectURL(blob);
+        image.onload = () => { if (!options.localImages) URL.revokeObjectURL(url); ok({ image, width: image.naturalWidth, height: image.naturalHeight }); };
+        image.onerror = () => { if (!options.localImages) URL.revokeObjectURL(url); no(new Error("picture " + file.key)); };
         image.src = url;
       });
     }
@@ -571,6 +572,7 @@
     const query = page.query;
     let filmClock = null, say = () => {};
     const penalties = createPenalties({
+      ...page.localOptions,
       send: (message) => say(message), waitForGame: page.waitForGame, now: () => (filmClock !== null ? filmClock : performance.now()), manualClock: query.get("film") === "1",
       canvasWidth: Number(query.get("canvas")) || undefined, weak: query.get("weak") === "1" ? true : query.get("weak") === "0" ? false : undefined
     });
