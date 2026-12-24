@@ -358,7 +358,8 @@
   }
 
   const query = new URLSearchParams(window.location.search);
-  const preview = query.get("preview");
+  // A recording of the shootout (?penalties=…) is looked at without a phone, as a preview is.
+  const preview = query.get("preview") || (query.get("penalties") ? "ready" : null);
   // Receiver 83 (Nov 10 2026, the owner: "If cricket is selected, we should only download cricket. If pickleball is
   // selected, we should only download pickleball."): on a TV (the Cast framework; not a preview or a recording, unless
   // `games=1` for a bench or a test) each game's pictures load once the phone starts or asks for that game, and the
@@ -371,6 +372,7 @@
   let game = null;
   function selectGame(next) {
     if (next === game) return;
+    if (window.__rallycadePenalties) window.__rallycadePenalties.selectGame(next);
     game = next;
     if (next) app.dataset.game = next; else delete app.dataset.game;
     // Receiver 146: boxing chosen is, to the stadium, what pickleball chosen is: another game has the TV, and the stadium
@@ -474,6 +476,11 @@
     if (query.get("hud") === "0") document.getElementById("scene-hud").hidden = true;
     scene.playRecordingAt(query.get("scene"), Number(query.get("at") || -1));
   }
+
+  // Penalty Shootout (testers) on its own channel (receiver-penalties.js): drawn from the phone's drawing operations. Nothing
+  // of it is built or fetched until a phone starts or asks for the shootout. ?penalties=<recording.json> plays a phone's
+  // recorded messages (scripts/penalties/oracle.sh wire), with &film=1 moment by moment by window.__penaltiesFilm(ms).
+  const penalties = window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
 
   // Receiver 74: pickleball (beta) on its own channel (receiver-pickleball.js).
   const pickleballModule = window.RallycadePickleball;
@@ -716,6 +723,7 @@
     }
     options.disableIdleTimeout = true;
     options.skipPlayersLoad = true;
+    if (penalties) penalties.cast(context, options, window.cast.framework.system);
     options.statusText = "RallyCade is ready";
     context.setApplicationState("RallyCade is ready");
     context.start(options);

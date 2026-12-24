@@ -151,6 +151,9 @@
       game: value.game === "cricket" || value.game === "pickleball" || value.game === "boxing" ? value.game : null
     };
 
+    // Penalty Shootout (testers), beside the two above.
+    if (value.game === "penalties") normalized.game = value.game;
+
     if (screen === "positioning") {
       const positioning = value.positioning && typeof value.positioning === "object" ? value.positioning : {};
       normalized.positioning = {
