@@ -548,6 +548,8 @@
     if (frame && frame.head) {
       const head = onScreen(frame.head, frame, width, height), r = frame.head[2] * Math.max(width / frame.crop.width, height / frame.crop.height) * frame.camera.zoom;
       view.clockAway = head[1] - r * 0.9 < height * 0.128 && Math.abs(head[0] - width / 2) < width * 0.1 + r;
+      // And down to COUNTER under it (folded over a punch): that goes down a little.
+      view.signLow = head[1] + r > height * 0.6 && Math.abs(head[0] - width / 2) < width * 0.21 + r;
     }
     const left = (entry) => (Number(entry.d) > 0 ? clamp((Number(entry.at) - c) / Number(entry.d), 0, 1) : 0);
     if (h.tl && typeof h.tl === "object" && h.tl.w) view.tell = { id: Number(h.tl.at) || 0, word: text(h.tl.w, 12), answer: h.tl.a === "duck" ? "duck" : "slip", left: left(h.tl) };

@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 157;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 158;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -93,6 +93,7 @@
 .bx-line { top: 592px; height: 60px; padding: 0 28px; border-radius: 30px; flex-direction: row; align-items: center; font-size: 28px; font-weight: 900; letter-spacing: 2px; }
 .bx-hud[data-mode="shadow"] .bx-line { top: 470px; }
 .bx-tell { top: 434px; padding: 6px 44px 20px; border-radius: 46px; gap: 8px; }
+.bx-counter.bx-low { top: 460px; }
 .bx-tell-row { display: flex; align-items: center; gap: 20px; }
 .bx-tell-row i { width: 58px; height: 58px; color: var(--gold); }
 .bx-tell-row strong { font-size: 104px; font-weight: 900; line-height: 1.05; }
@@ -671,6 +672,7 @@
       }
       timed(parts.tell, "tell", h.tell, true);
       timed(parts.counter, "counter", h.counter, false);
+      set("low", !!h.signLow, (v) => parts.counter.classList.toggle("bx-low", v));
       // A short word where something happened, lifting a little as it goes.
       show(parts.word, !!h.word);
       if (h.word) {
