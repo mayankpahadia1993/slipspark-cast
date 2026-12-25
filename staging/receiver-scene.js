@@ -1710,12 +1710,20 @@
     //
     // Whether the phone's hello named a dyed kit: the masks load before the
     // first ball then; otherwise with the first look a command carries.
+    // Receiver 162 (Dec 25 2026): never for the hello's kit alone on a
+    // Chromecast dongle, which draws no inset (insetOff, `inset: 0`). There
+    // the atlases come with a full match's bowling, to a computer who bats in
+    // whites. Read back all the same, the three photographs and their masks
+    // held the page for up to eight megabytes a call and kept 47 MB (70 with
+    // gear) that no frame drew from, through the batting half after it, where
+    // the Living Room TV's Ultra stopped answering (kb6zakdf). A command that
+    // does carry a look (an older phone's inset) still asks for them (dress).
     function dressedKit() { return !!preloadKit && preloadKit !== "starter-whites"; }
     function dressedGear() { return Array.from(helloPieces).some((key) => /(?:helmet-|pads-|bat-)/.test(key)); }
     let requestedKitSources = false, requestedGearSources = false;
     function prepareDressingSheet(id) {
-      if (dressedKit() || requestedKitSources) maskSheet(id);
-      if (dressedGear() || requestedGearSources) gearSheet(id);
+      if ((!insetOff && dressedKit()) || requestedKitSources) maskSheet(id);
+      if ((!insetOff && dressedGear()) || requestedGearSources) gearSheet(id);
     }
     // Read each atlas once during loading. Older Chromecast browsers ignore
     // willReadFrequently; retaining a canvas still makes every new pose read
