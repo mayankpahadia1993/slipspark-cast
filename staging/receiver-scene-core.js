@@ -282,6 +282,69 @@
     return target;
   }
 
+  // Receiver 160: a strip of a batting sheet (`rgba`, `width` x `rows`) as the pixels that hold anything, row by row, in
+  // runs. `kept` says what counts (every device here is little-endian: alpha is the top byte): a photograph's any byte, a
+  // mask's colours alone (its background is opaque black, and no recipe reads a mask's alpha). The batter is 40% of the
+  // shared photograph, 31% of its clothes and 11% of its equipment. `starts` holds, for each row, its first run and pixel.
+  const KEPT_PHOTO = 0xffffffff, KEPT_MASK = 0x00ffffff;
+  function packRows(rgba, width, rows, kept) {
+    const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, width * rows);
+    let runs = 0, count = 0;
+    for (let y = 0; y < rows; y += 1) {
+      let inside = false;
+      for (let at = y * width; at < (y + 1) * width; at += 1) {
+        const here = (pixels[at] & kept) !== 0;
+        if (here) { count += 1; if (!inside) runs += 1; }
+        inside = here;
+      }
+    }
+    const strip = { starts: new Uint32Array((rows + 1) * 2), runs: new Uint32Array(runs), data: new Uint32Array(count) };
+    let run = 0, to = 0;
+    for (let y = 0; y < rows; y += 1) {
+      strip.starts[y * 2] = run;
+      strip.starts[y * 2 + 1] = to;
+      for (let x = 0; x < width; x += 1) {
+        const from = x;
+        while (x < width && (pixels[y * width + x] & kept) !== 0) { strip.data[to] = pixels[y * width + x]; to += 1; x += 1; }
+        if (x > from) { strip.runs[run] = from * 65536 + (x - from); run += 1; }
+      }
+    }
+    strip.starts[rows * 2] = run;
+    strip.starts[rows * 2 + 1] = to;
+    return strip;
+  }
+  // `copyAtlasFrame` from a packed sheet (`source.strips`, each `source.rows` high) into `target`, all zeros before.
+  function copyPackedFrame(source, cut, target) {
+    const out = new Uint32Array(target.buffer, target.byteOffset, target.length >> 2);
+    const right = cut.x + cut.w;
+    for (let y = 0; y < cut.h; y += 1) {
+      const strip = source.strips[Math.floor((cut.y + y) / source.rows)];
+      const row = (cut.y + y) % source.rows, shift = (cut.oy + y) * cut.width + cut.ox - cut.x;
+      const last = strip.starts[row * 2 + 2];
+      let at = strip.starts[row * 2 + 1];
+      for (let run = strip.starts[row * 2]; run < last; run += 1) {
+        const x = strip.runs[run] >>> 16, length = strip.runs[run] & 0xffff;
+        if (x >= right) break;
+        for (let px = Math.max(x, cut.x), end = Math.min(x + length, right); px < end; px += 1) out[shift + px] = strip.data[at + px - x];
+        at += length;
+      }
+    }
+    return target;
+  }
+  // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
+  // words (PACKED_MASKS, width, height, then each mask's runs and pixels), then the clothes' `starts`, `runs` and `data`
+  // and the equipment's. Both read in place. Throws if it isn't one.
+  const PACKED_MASKS = 0x314d4352;
+  function readPackedMasks(buffer) {
+    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
+    const starts = (height + 1) * 2;
+    if (magic !== PACKED_MASKS || buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + counts[1] + counts[2] + counts[3])) throw new Error("Not packed masks");
+    let at = 28;
+    const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
+    const mask = (runs, pixels) => ({ width, height, rows: height, strips: [{ starts: words(starts), runs: words(runs), data: words(pixels) }] });
+    return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
+  }
+
   // Dyes `rgba` (a frame's pixels, straight alpha, as ImageData) through
   // `mask` (the same size: red fabric, green trim, blue grip) in `look`,
   // and wears `gear` through `gearMask` (receiver 81): the kit's cloth and
@@ -1783,7 +1846,7 @@
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, dyeFrame, filmClothing, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };
