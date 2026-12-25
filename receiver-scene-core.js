@@ -13,7 +13,7 @@
   const STAGE = { width: 1280, height: 720 };
   // "B" marks where the live batter goes (receiver 51): the phone draws the
   // frame ahead but the batter for now, in its own message ("b").
-  const OPS = new Set(["f", "s", "i", "t", "L", "l", "B"]);
+  const OPS = new Set(["f", "s", "i", "t", "L", "l", "B", "A"]);
   // Fields that name things rather than measure them: never blended, and a
   // difference means the frames are not the same shapes.
   const DISCRETE = {
@@ -23,6 +23,7 @@
     t: [2, 3, 5, 6, 10],
     L: [2, 3, 4],
     l: [],
+    A: [2, 5, 6, 7, 9],
     B: []
   };
   // Frames further apart than this are not blended: something happened between.
@@ -102,6 +103,10 @@
   // in the whites whoever was batting.
   const GRIP_OPACITY = 0.88;
   const GRIP_SHADE = [0.55, 0.9];
+
+  function filmStyle(value) {
+    return ["alpine-puffer", "street-casual", "monsoon-shell"].includes(value) ? value : "";
+  }
 
   // The look as one string ("740,110,160|980,860,620|-"), or null.
   function readLook(value) {
@@ -277,6 +282,69 @@
     return target;
   }
 
+  // Receiver 160: a strip of a batting sheet (`rgba`, `width` x `rows`) as the pixels that hold anything, row by row, in
+  // runs. `kept` says what counts (every device here is little-endian: alpha is the top byte): a photograph's any byte, a
+  // mask's colours alone (its background is opaque black, and no recipe reads a mask's alpha). The batter is 40% of the
+  // shared photograph, 31% of its clothes and 11% of its equipment. `starts` holds, for each row, its first run and pixel.
+  const KEPT_PHOTO = 0xffffffff, KEPT_MASK = 0x00ffffff;
+  function packRows(rgba, width, rows, kept) {
+    const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, width * rows);
+    let runs = 0, count = 0;
+    for (let y = 0; y < rows; y += 1) {
+      let inside = false;
+      for (let at = y * width; at < (y + 1) * width; at += 1) {
+        const here = (pixels[at] & kept) !== 0;
+        if (here) { count += 1; if (!inside) runs += 1; }
+        inside = here;
+      }
+    }
+    const strip = { starts: new Uint32Array((rows + 1) * 2), runs: new Uint32Array(runs), data: new Uint32Array(count) };
+    let run = 0, to = 0;
+    for (let y = 0; y < rows; y += 1) {
+      strip.starts[y * 2] = run;
+      strip.starts[y * 2 + 1] = to;
+      for (let x = 0; x < width; x += 1) {
+        const from = x;
+        while (x < width && (pixels[y * width + x] & kept) !== 0) { strip.data[to] = pixels[y * width + x]; to += 1; x += 1; }
+        if (x > from) { strip.runs[run] = from * 65536 + (x - from); run += 1; }
+      }
+    }
+    strip.starts[rows * 2] = run;
+    strip.starts[rows * 2 + 1] = to;
+    return strip;
+  }
+  // `copyAtlasFrame` from a packed sheet (`source.strips`, each `source.rows` high) into `target`, all zeros before.
+  function copyPackedFrame(source, cut, target) {
+    const out = new Uint32Array(target.buffer, target.byteOffset, target.length >> 2);
+    const right = cut.x + cut.w;
+    for (let y = 0; y < cut.h; y += 1) {
+      const strip = source.strips[Math.floor((cut.y + y) / source.rows)];
+      const row = (cut.y + y) % source.rows, shift = (cut.oy + y) * cut.width + cut.ox - cut.x;
+      const last = strip.starts[row * 2 + 2];
+      let at = strip.starts[row * 2 + 1];
+      for (let run = strip.starts[row * 2]; run < last; run += 1) {
+        const x = strip.runs[run] >>> 16, length = strip.runs[run] & 0xffff;
+        if (x >= right) break;
+        for (let px = Math.max(x, cut.x), end = Math.min(x + length, right); px < end; px += 1) out[shift + px] = strip.data[at + px - x];
+        at += length;
+      }
+    }
+    return target;
+  }
+  // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
+  // words (PACKED_MASKS, width, height, then each mask's runs and pixels), then the clothes' `starts`, `runs` and `data`
+  // and the equipment's. Both read in place. Throws if it isn't one.
+  const PACKED_MASKS = 0x314d4352;
+  function readPackedMasks(buffer) {
+    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
+    const starts = (height + 1) * 2;
+    if (magic !== PACKED_MASKS || buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + counts[1] + counts[2] + counts[3])) throw new Error("Not packed masks");
+    let at = 28;
+    const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
+    const mask = (runs, pixels) => ({ width, height, rows: height, strips: [{ starts: words(starts), runs: words(runs), data: words(pixels) }] });
+    return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
+  }
+
   // Dyes `rgba` (a frame's pixels, straight alpha, as ImageData) through
   // `mask` (the same size: red fabric, green trim, blue grip) in `look`,
   // and wears `gear` through `gearMask` (receiver 81): the kit's cloth and
@@ -284,6 +352,25 @@
   // sticker, then the grip, in the phones' order. The Creator kit's helmet
   // and bat are polished instead of tinted, and its helmet takes its `far`
   // stripes when the frame's `width` is given (optional: without it, none).
+  // The blue cloth channel selects a photographed garment swatch. Only the
+  // gear mask's cyan denotes grip. Keep alpha and independent Locker slots.
+  function filmClothing(rgba, cloth, gear, wardrobe, hasPads) {
+    for (let i = 0; i < cloth.length; i += 4) {
+      const id = cloth[i+2], swatch = wardrobe && wardrobe[id];
+      cloth[i+2] = 0;
+      if (hasPads && gear && !gear[i] && !gear[i+2]) gear[i+1] = (id >= 225 && id <= 232) || id === 241 ? 255 : 0;
+      if (swatch && !(hasPads && id >= 225 && id <= 232)) {
+        const light = (299*rgba[i] + 587*rgba[i+1] + 114*rgba[i+2]) / (1000*(swatch >>> 24));
+        for (let c=0; c<3; c++) rgba[i+c] = Math.round(light * ((swatch >>> (16-8*c)) & 255));
+        cloth[i] = cloth[i+1] = 0;
+      }
+      if (gear && gear[i+1] === 255 && gear[i+2] === 255) {
+        cloth[i+2] = 255;
+        gear[i+1] = gear[i+2] = 0;
+      }
+    }
+  }
+
   function dyeFrame(rgba, mask, look, gearMask, gear, width) {
     const [fabric, trim, grip] = look ? lookColours(look) : [null, null, null];
     const worn = gear && gearMask ? gearColours(gear) : { helmet: null, pads: null, bat: null };
@@ -343,6 +430,20 @@
     return rgba;
   }
 
+  // Old senders may draw this retired pose as a layer of a blend, as a
+  // standalone image, or in a packed inset. Keep the feet registered when
+  // replacing it, including on a mirrored bowling phone or during replay.
+  function correctBatter(op) {
+    if (op[0] !== "i" || op[3] !== "bowler-end-batter-lift2-147x339") return op;
+    if (!isArray(op[4]) || op[4].length !== 6) return op;
+    const [a, b, c, d, e, f] = op[4];
+    const stance = op.slice();
+    stance[3] = "bowler-end-batter-stance-135x341";
+    // Atlas offsets (-69.2,-340.3) minus (-32.0,-338.7), converted to tenths.
+    stance[4] = [a, b, c, d, e - Math.round((37.2*a + 1.6*c)/1000), f - Math.round((37.2*b + 1.6*d)/1000)];
+    return stance;
+  }
+
   function expandInset(op, out) {
     const rect = op[2], parts = op[4];
     const look = readLook(op[5]), gear = readGear(op[6]);
@@ -365,7 +466,7 @@
         // The batter in his kit: his frames carry the look, and his gear after it (receiver 81).
         if ((look || gear) && /^bowler-end-batter-/.test(part[1])) drawn.push(look || "");
         if (gear && /^bowler-end-batter-/.test(part[1])) drawn.push(gear);
-        out.push(drawn);
+        out.push(correctBatter(drawn));
       } else if (part[0] === "e" && isArray(part[1]) && part[1].length === 4 && isArray(part[2])) {
         const [cx, cy, rx, ry] = part[1].map((v) => Number(v) / 10);
         out.push(fill(insetEllipse(cx, cy, rx, ry), part[2]));
@@ -437,10 +538,155 @@
       [P(x + h * 0.06), P(y + h * 0.05)], [0, 0], -1]);
   }
 
+  // Source pixels on the guard sheet: shirt, exposed pads, then sleeve to blade
+  // for each of the ten pickup rows. Kept in sync with both apps by a parity test.
+  const GUARD_OUTLINES = [
+    [0,0,118,0,118,53,97,61,81,87,71,103,66,112,55,136,57,139,31,131,0,116],
+    [0,116,29,122,34,124,53,132,55,138,70,146,82,158,108,166,121,171,121,312,0,312],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
+    [60,64,103,57,119,107,119,312,58,312,59,280,70,205,91,178,79,170,78,155,65,144,62,132,59,132,65,110,66,92],
+    [58,64,103,57,120,106,120,307,66,307,68,263,74,220,91,178,79,170,78,155,65,144,62,132,62,140,61,117,63,92],
+    [56,72,96,63,120,105,120,306,76,306,79,253,84,199,89,188,91,164,83,153,65,142,54,131,56,117,58,94],
+    [56,72,96,63,130,103,130,306,94,306,94,214,93,181,87,164,84,150,61,138,48,129,49,107],
+    [56,72,96,63,138,100,138,308,100,308,99,197,97,168,88,151,84,144,64,138,44,128,43,101],
+    [56,72,96,63,139,86,139,171,95,166,82,147,76,134,58,131,35,120,34,99],
+    [56,72,96,63,135,88,135,157,83,157,76,126,47,120,32,113,29,100],
+  ];
+
+  function plantedGuard(entry, shot, tick, follow) {
+    if (shot !== "onDrive" || tick > 270 || !entry.part || !isArray(follow) ||
+        follow.length !== 3 || follow[2] !== 1 ||
+        !follow.every(v => Number.isFinite(v) && Math.abs(v) <= 1000)) return null;
+    const at = entry.row[0];
+    if (at < 0 || at > 270 || at % 30 !== 0) return null;
+    const shirt = at === 0 ? entry : entry.part(0);
+    const pads = at === 240 ? entry : entry.part(240);
+    if (!shirt || !pads || shirt.row[0] !== 0 || pads.row[0] !== 240) return null;
+    return { shirt, pads, arm:2+at/30 };
+  }
+
+  // Rotate the photographed arm around the shoulder. Use the same affine map
+  // for its cutout and texture, also when the striker is mirrored.
+  function guardPiece(ops, clips, alpha, m, tile, index, angle = 0, lift = 0) {
+    const r = tile.row, sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const x = r[5]/10000-.022, y = r[6]/10000-.203;
+    const px = .022+c*x-s*y, py = .203+lift+s*x+c*y;
+    const a = sx*(m[0]*c+m[2]*s), b = sx*(m[1]*c+m[3]*s);
+    const u = sy*(m[2]*c-m[0]*s), v = sy*(m[3]*c-m[1]*s);
+    const tx = m[4]+(m[0]*px+m[2]*py)/1000, ty = m[5]+(m[1]*px+m[3]*py)/1000;
+    const points = GUARD_OUTLINES[index], path = [];
+    for (let j=0; j<points.length; j+=2) {
+      const i = points[j], k = points[j+1];
+      path.push(tx+(a*i+u*k)/1000,ty+(b*i+v*k)/1000);
+    }
+    const clip = clips.push([["M"+"L".repeat(points.length/2-1)+"Z",path,0]])-1;
+    ops.push(["i",alpha,0,tile.key,[a,b,u,v,tx,ty],-1,clip]);
+  }
+
   // A frame from the phone: `s` its moment (phone milliseconds), `o` the
   // commands, `fl` filter lists, `cl` clip lists, `h` the HUD when it changed,
   // `p` when the camera saw the pose its batter follows (phone milliseconds;
   // build 157 on). A live batter ("b") has the same members but `h`.
+  // "A" is a filmed take followed by the sender's complete original drawing.
+  // Old receivers ignore the marker. A current receiver holds the preceding
+  // picture until it can draw the complete photographed striker.
+  function resolveBatting(frame, picture, live = false) {
+    if (!frame || !frame.o) return frame;
+    const start = frame.o.findIndex(op => op[0] === "A");
+    if (start < 0) return frame;
+    const ops = frame.o.slice(0, start);
+    let clips = frame.cl;
+    for (let i = start; i < frame.o.length; i++) {
+      const op = frame.o[i];
+      if (op[0] !== "A") { ops.push(op); continue; }
+      const [, alpha, shot, tick, m, count] = op;
+      if (!Number.isInteger(count) || count < 0 || count > 80 || i + count >= frame.o.length ||
+          !Number.isFinite(alpha) || alpha < 0 || alpha > 1000 || typeof shot !== "string" || !/^[A-Za-z]{1,32}$/.test(shot) ||
+          !Number.isFinite(tick) || tick < 0 || tick > 2000 || !isArray(m) || m.length !== 6 || !m.every(Number.isFinite)) continue;
+      let valid = true;
+      for (let j = 1; j <= count; j++) {
+        const kind = frame.o[i+j][0];
+        if (kind !== "i" && kind !== "f" && kind !== "s") { valid = false; break; }
+      }
+      if (!valid) continue;
+      const style = filmStyle(op[9]);
+      const entry = picture(shot, tick, readLook(op[6]), readGear(op[7]), style);
+      if (entry === undefined) continue; // A future take this receiver does not know.
+      if (!entry) return null; // Keep the preceding picture, including its score and ball.
+      const r = entry.row, x = r[5]/10000, y = r[6]/10000;
+      const follow = op[8];
+      const guard = plantedGuard(entry, shot, tick, follow);
+      // A negotiated live cue is the entire batter. Ground the feet of the
+      // actual TV photograph, including when the phone is on a finer row.
+      // Older senders already supplied all three shadows before the marker.
+      if (live && count === 0 && frame.o.length === 1) {
+        const [ax, ay, bx, by] = (guard ? guard.pads.row : r).slice(9);
+        function shadow(cx, cy, rx, ry, opacity) {
+          const [cmd, path] = insetEllipse(cx, cy, rx, ry);
+          // Row positions and matrix coefficients are both in ten-thousandths.
+          // insetEllipse already converted the path to the wire's tenths.
+          for (let j = 0; j < path.length; j += 2) {
+            const px = path[j], py = path[j+1];
+            path[j] = Math.round(m[4] + (m[0]*px + m[2]*py)/1e8);
+            path[j+1] = Math.round(m[5] + (m[1]*px + m[3]*py)/1e8);
+          }
+          ops.push(["f",alpha,0,cmd,path,["c",[0,0,0,opacity]],0,-1,-1]);
+        }
+        shadow((ax+bx)/2, (ay+by)/2+25, Math.abs(ax-bx)/2+1150, 275, 180);
+        shadow(ax, ay+10, 690, 130, 380);
+        shadow(bx, by+10, 690, 130, 380);
+      }
+      if (guard) {
+        if (clips === frame.cl) clips = (frame.cl || []).slice();
+        guardPiece(ops, clips, alpha, m, guard.pads, 1);
+        guardPiece(ops, clips, alpha, m, guard.shirt, 0);
+        guardPiece(ops, clips, alpha, m, entry, guard.arm, -1.15*follow[0]/10000,
+                   Math.max(-.017, Math.min(.002, .2*follow[1]/10000)));
+        i += count;
+        continue;
+      }
+      const sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
+      // Linear coefficients on the wire are ten-thousandths, translations tenths.
+      const transform = [m[0]*sx, m[1]*sx, m[2]*sy, m[3]*sy,
+        m[4] + (m[0]*x + m[2]*y)/1000, m[5] + (m[1]*x + m[3]*y)/1000];
+      // Two numbers are the older flexible cue. The explicit third value
+      // opts into a planted body, including at a perfectly still wrist.
+      if (Array.isArray(follow) && follow.length === 2 &&
+          follow.every(v => Number.isFinite(v) && Math.abs(v) <= 1000) && (follow[0] || follow[1])) {
+        if (clips === frame.cl) clips = (frame.cl || []).slice();
+        const right = x + r[7]/10000, bottom = y + r[8]/10000;
+        const dx = follow[0]/10000, dy = follow[1]/10000;
+        function shift(v) {
+          const w = Math.max(0, Math.min(1, (v-.16)/.22, (.89-v)/.27));
+          return [w*dx*(1+1.75*(v-.5)), w*dy];
+        }
+        let a = y;
+        for (const b of [.16,.38,.62,.89,bottom].filter(v => v > y && v <= bottom)) {
+          if (b <= a) continue;
+          const u = shift(a), v = shift(b);
+          const shear = (v[0]-u[0])/(b-a), scale = 1+(v[1]-u[1])/(b-a);
+          const tx = u[0]-shear*a, ty = u[1]-(scale-1)*a;
+          const stage = (px,py) => [m[4]+(m[0]*px+m[2]*py)/1000, m[5]+(m[1]*px+m[3]*py)/1000];
+          const path = [...stage(x+u[0],a+u[1]), ...stage(right+u[0],a+u[1]),
+                        ...stage(right+v[0],b+v[1]), ...stage(x+v[0],b+v[1])];
+          const clip = clips.push([["MLLLZ",path,0]])-1;
+          const matrix = [m[0]*sx,m[1]*sx,(m[0]*shear+m[2]*scale)*sy,
+                          (m[1]*shear+m[3]*scale)*sy,...stage(x+shear*y+tx,scale*y+ty)];
+          ops.push(["i",alpha,0,entry.key,matrix,-1,clip]);
+          a = b;
+        }
+      } else {
+        ops.push(["i", alpha, 0, entry.key, transform, -1, -1]);
+      }
+      i += count;
+    }
+    // Discard cached bounds, shapes and picture runs belonging to the original.
+    return { s: frame.s, o: ops, fl: frame.fl, cl: clips, h: frame.h, p: frame.p, ph: frame.ph };
+  }
+
   function normalizeFrame(raw) {
     if (!raw || typeof raw !== "object" || !Number.isFinite(Number(raw.s)) || !isArray(raw.o)) return null;
     const ops = [];
@@ -467,7 +713,7 @@
         for (const held of heldInset) ops.push(held);
         if (op[0] === "~") insetBetween.push({ ops, start, s: moment });
         insetSeen = true;
-      } else if (OPS.has(op[0])) ops.push(op);
+      } else if (OPS.has(op[0])) ops.push(correctBatter(op));
     }
     if (!insetSeen) insetBetween = [];
     return {
@@ -492,7 +738,7 @@
     for (const op of raw.o) {
       if (!isArray(op)) continue;
       if (op[0] === "N") expandInset(op, ops);
-      else if (OPS.has(op[0])) ops.push(op);
+      else if (OPS.has(op[0])) ops.push(correctBatter(op));
     }
     return { s: Number(raw.s), o: ops, fl: isArray(raw.fl) ? raw.fl : [], cl: isArray(raw.cl) ? raw.cl : [], h: null, p: null, ph: 0 };
   }
@@ -1597,10 +1843,10 @@
   }
 
   return {
-    isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
+    isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, dyeFrame, copyAtlasFrame, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };

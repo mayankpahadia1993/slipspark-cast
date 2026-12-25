@@ -384,10 +384,11 @@
   const TARGET_REVEAL_MS = 700;
   function hideTarget(line) {
     const value = String(line || "");
-    for (const pattern of [/\d+(?= TO WIN)/, /(?<=CHASING )\d+/]) {
-      if (pattern.test(value)) return value.replace(pattern, "?");
-    }
-    return null;
+    // Tizen 4 throws on lookbehind even when the line has no target.
+    const win = value.replace(/\d+ TO WIN/, "? TO WIN");
+    if (win !== value) return win;
+    const chase = value.replace(/CHASING \d+/, "CHASING ?");
+    return chase === value ? null : chase;
   }
 
   // A failure as a phone may report it (docs/diagnostics.md): a stage and a fixed code, never the message.

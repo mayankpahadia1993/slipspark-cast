@@ -162,7 +162,7 @@
     // `received` (receiver 83): the phone's pictures decoded since the last report (core.warmReport).
     const counters = { draws: 0, blended: 0, frames: 0, late: [], drawMs: [], dressMax: 0, dressReadMax: 0, dressDyeMax: 0, dressed: 0, missing: 0, redraws: 0, gaps: [], live: 0, pose: [], ahead: [], eff: [],
       js: 0, long: 0, lag: [], partly: 0, stale: [], received: 0, coldHeld: 0, warmedLate: 0, coldHeldTotal: 0, warmedLateTotal: 0,
-      refFrames: 0, refMiss: 0 };
+      refFrames: 0, refMiss: 0, offLag: 0, packed: 0, packMs: 0, packMax: 0 };
 
     // What the page's thread does besides drawing (Oct 19 2026): `js`, the
     // script's own time in the loop and the messages; `long`, tasks of 50 ms
@@ -178,7 +178,10 @@
     function lagTick() {
       const due = performance.now() + 50;
       window.setTimeout(() => {
-        if (on) counters.lag.push(Math.max(0, performance.now() - due));
+        const late = Math.max(0, performance.now() - due);
+        if (on) counters.lag.push(late);
+        // Receiver 160: the longest stop from the phone's hello until the stadium came on, told in the first stats after.
+        else counters.offLag = Math.max(counters.offLag, late);
         lagTick();
       }, 50);
     }
@@ -606,6 +609,7 @@
       cricketWanted = wanted;
       // Receiver 111: back to no game chosen (pickleball left): the TV's own copies load again.
       if (selectedGame === null && before !== null) pumpSome();
+      if (wanted) prepareFilm();
       if (!changed || !wanted) return;
       cricketAt = performance.now();
       const waiting = Array.from(deferredEnsure);
@@ -636,6 +640,9 @@
       }
       if (/^stadium-/.test(key)) return 0;
       if (/^stroke-/.test(key)) return 1;
+      // Decode the rotating views with the bowling action, after the inset and
+      // its kit masks get their slots and before startup rehearsal finishes.
+      if (/^batting-/.test(key)) return 3;
       if (preloadKit && key.indexOf("kit-" + preloadKit + "-") === 0) return 1;
       if (helloPieces.has(key)) return 1;
       if (/^bowler-11-/.test(key)) return 2;
@@ -670,16 +677,26 @@
       // Before hello there is no known wardrobe. A current phone names its
       // exact pieces: older casts' kits must not occupy startup decode slots.
       // Legacy phones without pieces retain their kit-based ordering.
-      const relevant = (key) => !isDressedPiece(key) || (hasHello && (!helloPieces.size || helloPieces.has(key)));
+      const relevant = (key) => !isDressedPiece(key) || (hasHello && !senderUsesFilm && (!helloPieces.size || helloPieces.has(key)));
       const extra = Array.from(cached).filter((key) => !bundled.has(key) && relevant(key)).sort(byRank).slice(0, MAX_CACHED_PRELOAD);
       // A weak dongle draws no bowler's-end inset (the phone leaves it out): neither the classic view nor a ground's.
       // Grounds: only the named one and its views, and then not the classic stadium's photos (a weak Chromecast keeps
       // one plate), nor the classic pictures its views stand in for (receiver 82).
+      const waitForLegacy = senderUsesFilm || (options.waitForGame && !hasHello);
       const wanted = (key) => {
         // Receiver 88 (Nov 12 2026): the bowler's-end view's whole plate is a full match's bowling only (the phone draws
         // its bowling view as the stadium's frames, docs/design/FULL_MATCH.md "TV v2"): loaded when a frame draws it,
         // never with an innings' pictures. A ground's own (ground-<id>-bowler-end-*) is another ground's picture already.
         if (/^bowler-end-plate-/.test(key)) return false;
+        // Wait for the sender before spending startup decode slots on the
+        // articulated batter. Film 2 supplies a whole pose. Keep these keys in
+        // the manifest so an explicit fallback still loads through ensure().
+        // Both filmed senders also use stadium-ground, never the old photo
+        // with painted fielders. A legacy hello restores the original queue.
+        if (waitForLegacy && /^(stroke|batting|wardrobe|stadium-backdrop)-/.test(key)) return false;
+        // The scorecard releases the rest of the queue. Do not fill the
+        // rematch with unrelated pictures cached by earlier phones.
+        if (waitForLegacy && !bundled.has(key) && !isStart(key)) return false;
         if (insetOff && (/^bowler-end-/.test(key) || viewKind(key) === "inset")) return false;
         if (/^ground-/.test(key)) return key === preloadGround || viewKind(key) !== null;
         if (preloadGround && /^stadium-(ground|backdrop)-/.test(key)) return false;
@@ -836,6 +853,7 @@
     // What a key draws from: a picture's own image or bitmap, or a sprite's atlas; null for a canvas (nothing to decode)
     // or a picture not here.
     function warmSource(key) {
+      if (filmReady && key === filmReady) return filmReady.image;
       const image = images.get(key);
       if (!image) return null;
       const source = image.sprite ? (image.sheet ? image.sheet.bitmap || image.sheet.image : null) : bitmaps.get(key) || image;
@@ -1126,9 +1144,17 @@
     // The first frame after the stadium comes on drawn with every picture
     // it needs: the phone holds the first ball until then (receiver 53).
     let wholeSent = false;
+    let filmWaiting = false;
+    let senderUsesFilm = false;
     let wholeAt = 0;
     function noteWhole(missingBefore) {
-      if (wholeSent || !on || counters.missing !== missingBefore) return;
+      if (wholeSent || !on || guardWaitingForShots || counters.missing !== missingBefore) return;
+      // An empty walk-out can otherwise release ball one before the kit.
+      // If setup stalls, keep the existing phone and receiver timeouts.
+      if (matchWear && cricketWanted && senderUsesFilm && !shotKitReady()) {
+        if (matchWear.waitSince == null) matchWear.waitSince = performance.now();
+        if (performance.now() - matchWear.waitSince < 3000) return;
+      }
       wholeSent = true;
       wholeAt = performance.now();
       send({ t: "whole" });
@@ -1479,7 +1505,14 @@
 
     // A frame arrives before it is due: its pictures can start loading now.
     function prefetch(frame) {
-      for (const op of frame.o) if (op[0] === "i") ensure(op[3]);
+      for (const op of frame.o) {
+        if (op[0] === "i") ensure(op[3]);
+        else if (op[0] === "A") {
+          // The Locker can change between the initial hello and the toss.
+          if (announcedWear) selectFilmWear(op[6], op[7], op[9]);
+          prepareFilm();
+        }
+      }
     }
 
     // MARK: The batter's look, whole or not at all (receiver 84, Nov 11 2026)
@@ -1675,12 +1708,20 @@
     //
     // Whether the phone's hello named a dyed kit: the masks load before the
     // first ball then; otherwise with the first look a command carries.
+    // Receiver 162 (Dec 25 2026): never for the hello's kit alone on a
+    // Chromecast dongle, which draws no inset (insetOff, `inset: 0`). There
+    // the atlases come with a full match's bowling, to a computer who bats in
+    // whites. Read back all the same, the three photographs and their masks
+    // held the page for up to eight megabytes a call and kept 47 MB (70 with
+    // gear) that no frame drew from, through the batting half after it, where
+    // the Living Room TV's Ultra stopped answering (kb6zakdf). A command that
+    // does carry a look (an older phone's inset) still asks for them (dress).
     function dressedKit() { return !!preloadKit && preloadKit !== "starter-whites"; }
     function dressedGear() { return Array.from(helloPieces).some((key) => /(?:helmet-|pads-|bat-)/.test(key)); }
     let requestedKitSources = false, requestedGearSources = false;
     function prepareDressingSheet(id) {
-      if (dressedKit() || requestedKitSources) maskSheet(id);
-      if (dressedGear() || requestedGearSources) gearSheet(id);
+      if ((!insetOff && dressedKit()) || requestedKitSources) maskSheet(id);
+      if ((!insetOff && dressedGear()) || requestedGearSources) gearSheet(id);
     }
     // Read each atlas once during loading. Older Chromecast browsers ignore
     // willReadFrequently; retaining a canvas still makes every new pose read
@@ -1688,8 +1729,28 @@
     // immediately. The three photographs and six masks remain under 70 MiB.
     function readbackSource(image) {
       const source = document.createElement("canvas");
-      source.width = image.naturalWidth || image.width;
-      source.height = image.naturalHeight || image.height;
+      const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+      // Tizen 4 clips a large canvas to the display. Reading every pixel
+      // also blocks clock sync, and keeping only the HTML image triggers a
+      // fresh decode at contact. Retain small canvases and read just the pose.
+      const crop = options.cropLargeSheets && (width > 1280 || height > 720);
+      if (crop) {
+        const tiles = [];
+        for (let y = 0; y < height; y += 1024) {
+          for (let x = 0; x < width; x += 1024) {
+            const tile = document.createElement("canvas");
+            tile.width = Math.min(1024, width - x);
+            tile.height = Math.min(1024, height - y);
+            const c = tile.getContext("2d", { willReadFrequently: true });
+            c.drawImage(image, x, y, tile.width, tile.height, 0, 0, tile.width, tile.height);
+            c.getImageData(0, 0, 1, 1); // Commit the decode while the field is loading.
+            tiles.push({ tile, x, y });
+          }
+        }
+        return { width, height, tiles };
+      }
+      source.width = width;
+      source.height = height;
       try {
         const c = source.getContext("2d", { willReadFrequently: true });
         c.drawImage(image, 0, 0);
@@ -1697,9 +1758,168 @@
         return { width: source.width, height: source.height, data: pixels.data };
       } finally { zeroCanvas(source); }
     }
-    function releasePixels(source) {
-      if (source) { source.data = null; source.width = 0; source.height = 0; }
+    function copyDressing(c, source, cut, target) {
+      if (source.strips) return core.copyPackedFrame(source, cut, target);
+      if (!source.tiles) return core.copyAtlasFrame(source, cut, target);
+      const { x, y, w, h, ox, oy, width, height } = cut;
+      c.clearRect(0, 0, width, height);
+      for (const part of source.tiles) {
+        const left = Math.max(x, part.x), top = Math.max(y, part.y);
+        const cw = Math.min(x + w, part.x + part.tile.width) - left;
+        const ch = Math.min(y + h, part.y + part.tile.height) - top;
+        if (cw > 0 && ch > 0) c.drawImage(part.tile, left - part.x, top - part.y, cw, ch,
+          ox + left - x, oy + top - y, cw, ch);
+      }
+      target.set(c.getImageData(0, 0, width, height).data);
+      return target;
     }
+    function releasePixels(source) {
+      if (!source) return;
+      if (source.tiles) source.tiles.forEach(part => zeroCanvas(part.tile));
+      source.tiles = source.data = source.strips = null;
+      source.width = source.height = 0;
+    }
+
+    // MARK: The batter's sheets on a Chromecast dongle (receiver 160, Dec 25 2026)
+    //
+    // "The TV crashed" as cricket started on the Living Room TV's Ultra (gmr6q3hc, znyp34mf, k9vfrtb1). The logs of 21
+    // days: every cold cast that coloured a filmed kit stopped for 2.6 to 30 s, on receivers 147 to 159 and on a 32-bit
+    // Chromecast (vqgzhb8m), some until the TV dropped the session or closed the app; casts in plain whites did not. The
+    // stop moved with one piece of work: at the innings' first filmed poses on 147, in the setup since 148 reads the
+    // sheets there. It is this: `readbackSource` on the photograph, the clothes and the equipment, each 2027 x 2048, one
+    // blocking 16 MB `getImageData` after another, all kept beside the photograph's bitmap and a coloured canvas as large
+    // (102 MB pinned in the setup; pinned bitmaps of 61 MB stalled that TV for 6 to 51 s, receiver 97).
+    //
+    // Here the two masks come packed (`PACKED_FILE`): nothing to decode, nothing to read back. The photographs are read a
+    // strip at a time while the TV idles at home: `PACK_PIXELS`, a quarter of a megabyte and too small a canvas for Chrome
+    // to put on the GPU (WARM_MODE), the thread free for a frame after every `PACK_TURN_MS` (four in play). Only the pixels
+    // the batter covers are kept (core.packRows, a third of the bytes), and a photograph's bitmap is let go once a coloured
+    // kit has them. A swing before that reads its own pose from the bitmap. The same bytes reach the same recipe.
+    const PACKED_FILE = "batting-guard/ready-masks.bin?v=156";
+    const PACK_PIXELS = 65535, PACK_TURN_MS = 12, PACK_REST_MS = 16;
+    const packsFilm = () => canBitmap && !options.cropLargeSheets && !!(plan.light || plan.weak);
+    let packing = Promise.resolve();
+    // Reads `image` into `{ width, height, rows, strips }`; null when `wanted()` stops being so. An <img> is made a bitmap
+    // first: each strip cut from the element itself decodes the whole picture again, on this thread.
+    function packSheet(image, kept, wanted) {
+      if (image.close) return packBitmap(image, kept, wanted);
+      return window.createImageBitmap(image).then((bitmap) => packBitmap(bitmap, kept, wanted).finally(() => bitmap.close()));
+    }
+    function packBitmap(image, kept, wanted) {
+      const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+      const rows = Math.max(1, Math.floor(PACK_PIXELS / width));
+      const packed = { width, height, rows, strips: [] };
+      const strip = document.createElement("canvas");
+      strip.width = width;
+      strip.height = rows;
+      const c = strip.getContext("2d", { willReadFrequently: true });
+      let turn = 0;
+      return new Promise((ok, fail) => {
+        function next() {
+          const y = packed.strips.length * rows;
+          if (!wanted()) { ok(null); return; }
+          if (y >= height) { ok(packed); return; }
+          const tall = Math.min(rows, height - y);
+          // The strip cut out first: drawing it from the sheet would put all 16 MB on the GPU.
+          window.createImageBitmap(image, 0, y, width, tall).then((part) => {
+            const began = performance.now();
+            c.clearRect(0, 0, width, rows);
+            c.drawImage(part, 0, 0);
+            if (part.close) part.close();
+            packed.strips.push(core.packRows(c.getImageData(0, 0, width, tall).data, width, tall, kept));
+            const took = performance.now() - began;
+            counters.packed += 1;
+            counters.packMs += took;
+            counters.packMax = Math.max(counters.packMax, took);
+            turn += took;
+            if (turn < PACK_TURN_MS) { next(); return; }
+            turn = 0;
+            window.setTimeout(next, on ? 4 * PACK_REST_MS : PACK_REST_MS);
+          }).catch(fail);
+        }
+        next();
+      }).finally(() => zeroCanvas(strip));
+    }
+    // One sheet at a time, in the order asked for (`alone`: a file with nothing to read back need not wait). `work(wanted)`
+    // runs once per page and name, and again after a failure.
+    function queuePack(page, name, work, alone) {
+      const busy = name + "Packing", retry = name + "PackRetry";
+      if (page[busy] || performance.now() < (page[retry] || 0)) return;
+      page[busy] = true;
+      const generation = pictureLoadGeneration;
+      const wanted = () => !released && generation === pictureLoadGeneration && (page === filmReady || page === guardPage);
+      const done = (alone ? Promise.resolve() : packing).then(() => (wanted() ? work(wanted) : null)).catch((error) => {
+        if (!wanted()) return;
+        page[retry] = performance.now() + 3000;
+        report("gear", error);
+      }).then(() => {
+        page[busy] = false;
+        if (!wanted()) return;
+        warmFilmKit();
+        filmChanged();
+      });
+      if (!alone) packing = done;
+    }
+    // From here on every pose of the page, plain ones too, comes from its packed pixels (plainFilm).
+    function letPhotoGo(page) {
+      if (page.image.close) page.image.close();
+      page.image = null;
+    }
+    function packPhoto(page) {
+      if (page.pixels) return;
+      queuePack(page, "photo", (wanted) => packSheet(page.image, core.KEPT_PHOTO, wanted).then((packed) => {
+        if (!packed || !wanted()) return;
+        page.pixels = packed;
+        letPhotoGo(page);
+      }));
+    }
+    function fitsSheet(page, mask) {
+      const sheet = page.pixels || page.image;
+      if ((mask.naturalWidth || mask.width) !== (sheet.naturalWidth || sheet.width) || (mask.naturalHeight || mask.height) !== (sheet.naturalHeight || sheet.height))
+        throw new Error("Mismatched batting mask");
+    }
+    // The shared sheet's masks: the packed file, or on an older Chromecast (no DecompressionStream) and if the file fails,
+    // the pictures themselves, one at a time and in strips.
+    function loadMasks(page, name, kind) {
+      if (typeof window.DecompressionStream !== "function" || page.unpacked) {
+        const sheet = filmFile(name + "-" + kind + (kind === "kit" ? ".webp" : ".png"));
+        queuePack(page, kind, (wanted) => keptURL(sheet).then(loadShotPage).then((image) => Promise.resolve().then(() => {
+          if (!wanted()) return null;
+          fitsSheet(page, image);
+          return packSheet(image, core.KEPT_MASK, wanted);
+        }).then((packed) => { if (packed && wanted()) page[kind] = packed; }).finally(() => { if (image.close) image.close(); })));
+        return;
+      }
+      queuePack(page, "masks", (wanted) => keptURL(PACKED_FILE).then((url) => fetch(url)).then((response) => {
+        if (!response.ok) throw new Error("Packed masks unavailable");
+        return new window.Response(response.body.pipeThrough(new window.DecompressionStream("gzip"))).arrayBuffer();
+      }).then((bytes) => {
+        if (!wanted()) return;
+        const masks = core.readPackedMasks(bytes);
+        fitsSheet(page, masks.kit);
+        Object.assign(page, masks);
+      }).catch((error) => {
+        if (wanted()) { page.unpacked = true; report("gear", error); }
+      }), true);
+    }
+    // A pose of a photograph not packed yet: its own few pixels, read from the sheet (copyDressing's tiles).
+    const photoPixels = (page) => page.pixels || { tiles: [{ tile: page.image, x: 0, y: 0 }] };
+    // The opening guard's three small layers, already decoded.
+    function packGuard(page) {
+      queuePack(page, "guard", (wanted) => {
+        const read = [];
+        return [[page.image, core.KEPT_PHOTO], [page.layers[0], core.KEPT_MASK], [page.layers[1], core.KEPT_MASK]]
+          .reduce((before, [image, kept]) => before.then(() => packSheet(image, kept, wanted)).then((packed) => read.push(packed)), Promise.resolve())
+          .then(() => {
+            if (!wanted() || !read.every(Boolean)) return;
+            Object.assign(page, { pixels: read[0], kit: read[1], gear: read[2], layers: null });
+            letPhotoGo(page);
+          });
+      });
+    }
+    // Whether this phone's batter is known to need his kit's colours.
+    const kitDeclared = () => !!matchWear || (!announcedWear && !!helloKit && helloKit !== "starter-whites");
+
     const dressingSheets = new Map();
     function dressingSheet(id) {
       if (!dressingSheets.has(id)) dressingSheets.set(id, readbackSource(sheets.get(id).image));
@@ -1782,26 +2002,33 @@
         // The stadium and its layers retain their existing drawing settings.
         const c = made.getContext("2d", { willReadFrequently: true });
         const pixels = c.createImageData(cut.width, cut.height);
-        const shares = mask ? core.copyAtlasFrame(mask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
-        const gearShares = gearMask ? core.copyAtlasFrame(gearMask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
-        core.copyAtlasFrame(dressingSheet(cut.atlas), cut, pixels.data);
+        const shares = mask ? copyDressing(c, mask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
+        const gearShares = gearMask ? copyDressing(c, gearMask, cut, new Uint8ClampedArray(pixels.data.length)) : null;
+        copyDressing(c, dressingSheet(cut.atlas), cut, pixels.data);
         const readAt = performance.now();
-        // The tiny CPU kernel avoids long JS pixel loops on older TV browsers.
-        // Unsupported/blocked WebAssembly keeps the identical JS recipe. The
-        // Creator kit (its polish, and the helmet's stripes, which need the
-        // frame's width) is always the JS recipe's: the kernel says no to it.
-        const fast = window.RallycadeDye && window.RallycadeDye.dyeFrame(pixels.data, shares, look || null, gearShares, gearShares ? gear : null);
-        if (!fast) core.dyeFrame(pixels.data, shares, look || null, gearShares, gearShares ? gear : null, cut.width);
-        const dyedAt = performance.now();
-        c.putImageData(pixels, 0, 0);
-        counters.dressMax = Math.max(counters.dressMax, performance.now() - started);
-        counters.dressReadMax = Math.max(counters.dressReadMax, readAt - started);
-        counters.dressDyeMax = Math.max(counters.dressDyeMax, dyedAt - readAt);
-        counters.dressed += 1;
+        paintDressed(c, cut, pixels, shares, look || null, gearShares, gearShares ? gear : null, started, readAt);
       } catch (error) {
         report("kit", error);
         return null;
       }
+      rememberDressed(id, made);
+      return { image: made, size: drawn.size, key: id };
+    }
+
+    // Both batting views use the same compiled tints. Creator polish and
+    // stripes need the JS recipe, which also works when WASM is unavailable.
+    function paintDressed(c, cut, pixels, shares, look, gearMap, gear, started, readAt, x = 0, y = 0) {
+      const fast = window.RallycadeDye && window.RallycadeDye.dyeFrame(pixels.data, shares, look, gearMap, gear);
+      if (!fast) core.dyeFrame(pixels.data, shares, look, gearMap, gear, cut.width);
+      const dyedAt = performance.now();
+      c.putImageData(pixels, x, y);
+      counters.dressMax = Math.max(counters.dressMax, performance.now() - started);
+      counters.dressReadMax = Math.max(counters.dressReadMax, readAt - started);
+      counters.dressDyeMax = Math.max(counters.dressDyeMax, dyedAt - readAt);
+      counters.dressed += 1;
+    }
+
+    function rememberDressed(id, made) {
       dressed.set(id, made);
       while (dressed.size > MAX_DRESSED) {
         const oldest = dressed.keys().next().value;
@@ -1809,7 +2036,6 @@
         dressed.delete(oldest);
         try { gone.width = 0; gone.height = 0; } catch (error) { /* gone */ }
       }
-      return { image: made, size: drawn.size, key: id };
     }
 
     // MARK: Drawing
@@ -2126,7 +2352,485 @@
     // is for (the key's size), not the file's, so a sharper file is drawn in
     // the same place. A decoded bitmap is drawn when there is one. Null while
     // nothing can be drawn.
+    // Each receiver shares the compact page across the innings. A larger
+    // receiver can keep one detailed take too. The phone never streams pixels.
+    // A guard revision changes crop coordinates, pixels and Locker masks together.
+    // A returning TV may still have the old HTTP or IndexedDB entry for each name.
+    const filmFile = file => "batting-v2/" + file + "?v=156";
+    const filmPictures = new Map();
+    const filmErrors = new Set();
+    // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
+    // action until release, including across long innings and rematches.
+    const filmURLs = new Map();
+    let guardPage = null, guardLoading = false, guardRetryAt = 0, guardDraws = 0;
+    let guardWaitingForShots = false;
+    let filmPending = false, filmReady = null, filmDetail = null, filmLoading = null;
+    let compactPose = null, pickupTick = null;
+    let filmRetryAt = 0, filmFailures = 0, filmDraws = 0;
+
+    // The live A cue has no image key for coldSources(). Upload the shared
+    // shot texture once while the high-detail guard is still on screen.
+    function warmShots(page) {
+      if (page !== filmReady || !plan.light || tune.cold !== 1 || released) return;
+      // Receiver 160: a coloured kit is drawn from the packed pixels, never from this sheet.
+      if (packsFilm() && kitDeclared()) return;
+      if (on) queueLateWarm(page);
+      else warmUpload(page.image);
+    }
+    // A decoded HTMLImageElement is discardable. On an Ultra a draw can
+    // otherwise decode the whole 4 MP WebP again, even for a single crop.
+    // Keep just the guard, the common page and (on larger TVs) one take.
+    function pinFilm(page) {
+      if (!canBitmap) { warmShots(page); return; }
+      const image = page.image;
+      Promise.resolve().then(() => window.createImageBitmap(image)).then(bitmap => {
+        if ((page !== filmReady && page !== filmDetail && page !== guardPage) ||
+            bitmap.width !== image.naturalWidth || bitmap.height !== image.naturalHeight) {
+          if (bitmap.close) bitmap.close();
+          return;
+        }
+        // Receiver 160: its pixels may have been packed meanwhile (packPhoto).
+        if (page.image) page.image = bitmap;
+        else if (bitmap.close) bitmap.close();
+      }).catch(() => {}).then(() => warmShots(page)); // Older browsers keep the decoded image.
+    }
+    let announcedWear = false, matchWear = null;
+    function discardWear(page) {
+      if (page && page.outfit) {
+        zeroCanvas(page.outfit.image);
+        page.outfit = null;
+      }
+    }
+    function releaseFilm(page) {
+      discardWear(page);
+      if (page && options.cropLargeSheets) [page.pixels, page.kit, page.gear].forEach(releasePixels);
+      if (page && packsFilm()) [page.pixels, page.kit, page.gear].forEach(releasePixels);
+      if (page && page.image && page.image.close) page.image.close();
+    }
+
+    function filmChanged() {
+      artEpoch += 1;
+      if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
+      needsRedraw = true;
+    }
+
+    // The plain guard is drawn from the photograph. Reading back all three
+    // layers stalls the Ultra on its first frame. Keep the masks decoded so
+    // a change of striker can still dress the very first frame synchronously.
+    function guardPixels(page) {
+      if (page.pixels) return true;
+      if (packsFilm()) { packGuard(page); return false; }
+      if (performance.now() < guardRetryAt) return false;
+      const [kit, gear] = page.layers;
+      try {
+        Object.assign(page, { pixels: readbackSource(page.image), kit: readbackSource(kit), gear: readbackSource(gear), layers: null });
+        return true;
+      } catch (error) {
+        guardRetryAt = performance.now() + 3000;
+        report("gear", error);
+        return false;
+      }
+    }
+
+    // The Ultra can keep the detailed opening pose without loading a full HD shot.
+    // All three layers decode together so Whites and equipped kits open in the same pose.
+    function prepareGuard() {
+      const pack = window.RallycadeBattingGuard;
+      if (!pack || released || guardPage || guardLoading || performance.now() < guardRetryAt) return;
+      const generation = pictureLoadGeneration;
+      guardLoading = true;
+      Promise.all([pack.image, pack.kit, pack.gear].map(url => loadImage(url))).then(([image, kit, gear]) => {
+        if (released || generation !== pictureLoadGeneration) return;
+        if (![kit, gear].every(layer => layer.naturalWidth === image.naturalWidth && layer.naturalHeight === image.naturalHeight))
+          throw new Error("Mismatched batting guard layers");
+        guardPage = { image, layers: [kit, gear], wardrobes: pack.wardrobes, rows: pack.rows };
+        warmFilmKit();
+        pinFilm(guardPage);
+        filmChanged();
+      }).catch(() => {
+        if (generation === pictureLoadGeneration) guardRetryAt = performance.now() + 3000;
+      }).finally(() => { if (generation === pictureLoadGeneration) guardLoading = false; });
+    }
+
+    // Masks are fetched per sheet. A dresser can switch from Whites to a coloured
+    // striker while the same compact atlas is in memory.
+    function filmMask(page, name, kind) {
+      if (page[kind]) return page[kind];
+      if (packsFilm()) { loadMasks(page, name, kind); return null; }
+      const pending = kind + "Loading", retry = kind + "Retry";
+      if (page[pending] || performance.now() < (page[retry] || 0)) return null;
+      page[pending] = true;
+      const file = filmFile(name + "-" + kind + (kind === "kit" ? ".webp" : ".png"));
+      if (!filmURLs.has(file)) filmURLs.set(file, keptURL(file));
+      filmURLs.get(file).then(loadImage).then(image => {
+        if (released || (page !== filmReady && page !== filmDetail)) return;
+        if (image.naturalWidth !== (page.image.naturalWidth || page.image.width) ||
+            image.naturalHeight !== (page.image.naturalHeight || page.image.height))
+          throw new Error("Mismatched batting mask");
+        page[kind] = readbackSource(image);
+        if (!page.pixels && !(page.outfit && page.outfit.ready)) page.pixels = readbackSource(page.image);
+        warmFilmKit();
+        filmChanged();
+      }).catch(error => {
+        page[retry] = performance.now() + 3000;
+        filmURLs.delete(file);
+        report("gear", error);
+      }).finally(() => { page[pending] = false; });
+      return null;
+    }
+
+    function wearLayers(page, name, look, gear) {
+      const colours = look && core.lookColours(look);
+      const hasPads = gear && core.gearColours(gear).pads;
+      const needsCloth = !!(hasPads || (colours && (colours[0] || colours[1])));
+      const needsGear = !!(gear || (colours && colours[2]));
+      const clothes = needsCloth && filmMask(page, name, "kit");
+      const gearMap = needsGear && filmMask(page, name, "gear");
+      if (packsFilm()) packPhoto(page);
+      if ((needsCloth && !clothes) || (needsGear && !gearMap)) return null;
+      if (!page.pixels && !packsFilm()) {
+        try { page.pixels = readbackSource(page.image); }
+        catch (error) { report("gear", error); return null; }
+      }
+      return { clothes, gearMap };
+    }
+
+    function paintFilm(c, page, cut, { clothes, gearMap }, look, gear, style, x = 0, y = 0) {
+      const started = performance.now();
+      const pixels = c.createImageData(cut.width, cut.height);
+      copyDressing(c, photoPixels(page), cut, pixels.data);
+      const shares = new Uint8ClampedArray(pixels.data.length);
+      if (clothes) copyDressing(c, clothes, cut, shares);
+      const mask = gearMap ? copyDressing(c, gearMap, cut, new Uint8ClampedArray(shares.length)) : null;
+      const wardrobes = page.wardrobes || (filmReady && filmReady.wardrobes);
+      const wardrobe = style && wardrobes && wardrobes[style];
+      const readAt = performance.now();
+      core.filmClothing(pixels.data, shares, mask, wardrobe, !!(gear && core.gearColours(gear).pads));
+      paintDressed(c, cut, pixels, shares, look, mask, gear, started, readAt, x, y);
+    }
+
+    const wearKey = (look, gear, style) => (look || "") + "/" + (gear || "") + "/" + style;
+    function selectFilmWear(rgb, equipment, wardrobe) {
+      const look = core.readLook(rgb), gear = core.readGear(equipment), style = core.filmStyle(wardrobe);
+      const id = wearKey(look, gear, style);
+      if (matchWear && matchWear.id === id) return;
+      if (matchWear) {
+        [guardPage, filmReady].forEach(discardWear);
+        if (filmReady) filmReady.preparedWear = null;
+      }
+      matchWear = look || gear ? { id, look, gear, style } : null;
+    }
+
+    // The TV holds a single selected sheet and the small opening strip.
+    // Yield between crops so that the field and setup UI can continue loading.
+    // A released page or a new match invalidates outstanding slices.
+    function prepareOutfit(page, name, rows) {
+      if (!matchWear || !page || page.outfit || !rows.length) return;
+      const { id, look, gear, style } = matchWear;
+      const layers = wearLayers(page, name, look, gear);
+      if (!layers) return;
+      const image = document.createElement("canvas");
+      image.width = page.pixels.width;
+      image.height = page.pixels.height;
+      const job = page.outfit = { image, id, ready: false };
+      const c = image.getContext("2d", { willReadFrequently: true });
+      let index = 0;
+      function schedule() {
+        if (window.requestIdleCallback) window.requestIdleCallback(step, { timeout: 40 });
+        else window.setTimeout(step, 0);
+      }
+      function step(deadline) {
+        if (released || page.outfit !== job) return;
+        const start = performance.now();
+        try {
+          do {
+            const [,x,y,w,h] = rows[index++];
+            const cut = { x,y,w,h,ox:0,oy:0,width:w,height:h };
+            paintFilm(c, page, cut, layers, look, gear, style, x, y);
+          } while (index < rows.length && performance.now()-start < 5 && (!deadline || deadline.timeRemaining() > 2));
+          if (index < rows.length) { schedule(); return; }
+          job.ready = true;
+          if (page === filmReady) {
+            // The coloured canvas replaces the 4 MP readback in memory.
+            releasePixels(page.pixels);
+            page.pixels = null;
+            if (plan.light && tune.cold === 1) warmUpload(image);
+          }
+          filmChanged();
+        } catch (error) {
+          zeroCanvas(image);
+          job.failed = true;
+          report("gear", error);
+        }
+      }
+      schedule();
+    }
+
+    // Older senders can still request individual photographs. For a
+    // declared outfit, wait for a finished sheet before replacing setup.
+    function dressedFilm(page, name, key, cut, look, gear, style) {
+      const id = key + "|" + wearKey(look, gear, style);
+      if (page.outfit && !page.outfit.failed && page.outfit.id === wearKey(look, gear, style)) {
+        return page.outfit.ready ? { key: id, image: page.outfit.image, cut } : null;
+      }
+      const cached = dressed.get(id);
+      if (cached) return { key: id, image: cached };
+      const layers = wearLayers(page, name, look, gear);
+      if (!layers) return null;
+      const made = document.createElement("canvas");
+      made.width = cut.width;
+      made.height = cut.height;
+      try {
+        const c = made.getContext("2d", { willReadFrequently: true });
+        paintFilm(c, page, cut, layers, look, gear, style);
+        rememberDressed(id, made);
+        return { key: id, image: made };
+      } catch (error) {
+        zeroCanvas(made);
+        report("gear", error);
+        return null;
+      }
+    }
+
+    // Receiver 160: a pose in the photographed whites once the sheet itself has been let go (packPhoto).
+    function plainFilm(page, key, cut) {
+      const id = key + "|plain";
+      const cached = dressed.get(id);
+      if (cached) return { key: id, image: cached };
+      const made = document.createElement("canvas");
+      made.width = cut.width;
+      made.height = cut.height;
+      const c = made.getContext("2d", { willReadFrequently: true });
+      const pixels = c.createImageData(cut.width, cut.height);
+      copyDressing(c, page.pixels, cut, pixels.data);
+      c.putImageData(pixels, 0, 0);
+      rememberDressed(id, made);
+      return { key: id, image: made };
+    }
+
+    // Receiver 159, #1011. If play catches setup, do not hold the ball and
+    // field behind hundreds of unrelated poses. Keep a finished strip and
+    // colour missing poses from the same pixels and masks. discardWear also
+    // invalidates any scheduled idle callback. A different kit starts fresh.
+    function startLiveKit() {
+      if (options.onDemandFilm || matchWear.started) return;
+      matchWear.started = true;
+      for (const page of [guardPage, filmReady]) {
+        if (page && page.outfit && !page.outfit.ready) discardWear(page);
+      }
+      warmFilmKit();
+    }
+
+    function shotKitReady() {
+      if (!filmReady) return false;
+      return filmReady.outfit ? filmReady.outfit.ready : filmReady.preparedWear === matchWear.id;
+    }
+
+    // Tizen 4 can spend a frame waiting on multiple GPU reads for the first
+    // contact. Use positioning time for the approach and contact band of the
+    // common drives. One small pose per turn, never on the path of a live ball.
+    // Receiver 160: the dongles too, and the lofted drives and sweep: colouring all 490 poses took one 20 s or more.
+    function warmFirstContact(page, wear) {
+      if (!(options.cropLargeSheets || packsFilm()) || on || page.warming === wear.id) return;
+      page.warming = wear.id;
+      const jobs = [];
+      const shots = ["straightDrive", "coverDrive", "onDrive", "pull"];
+      if (packsFilm()) shots.push("loftedCoverDrive", "loftedOnDrive", "loftedStraightDrive", "sweep");
+      for (const shot of shots) {
+        const clip = page.clips[shot];
+        if (!clip || !Array.isArray(clip.ready)) continue;
+        for (const row of clip.ready) {
+          if (row[0] >= 370 && row[0] <= 560) jobs.push([shot, row]);
+        }
+      }
+      const generation = pictureLoadGeneration;
+      function step() {
+        if (released || generation !== pictureLoadGeneration || filmReady !== page ||
+            matchWear !== wear || !cricketWanted || on || !jobs.length) return;
+        const [shot, row] = jobs.shift();
+        const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+        dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
+          cut, wear.look, wear.gear, wear.style);
+        if (jobs.length) window.setTimeout(step, 45);
+      }
+      window.setTimeout(step, 45);
+    }
+
+    function warmFilmKit() {
+      // Receiver 160: with a kit declared and no game chosen yet, the TV idles at home: the two photographs it has already.
+      if (senderUsesFilm && packsFilm() && kitDeclared()) {
+        if (guardPage && !guardPage.pixels) packGuard(guardPage);
+        if (filmReady) packPhoto(filmReady);
+      }
+      if (!cricketWanted || !senderUsesFilm) return;
+      if (matchWear) {
+        if (guardPage && guardPixels(guardPage) && !matchWear.started) prepareOutfit(guardPage, "guard", guardPage.rows);
+        if (filmReady && !filmReady.outfit) {
+          // The same bounded pose cache serves packaged TVs and late Cast kits.
+          if (options.onDemandFilm || packsFilm() || matchWear.started) {
+            if (matchWear.started && filmReady.preparedWear === matchWear.id) return;
+            if (wearLayers(filmReady, "ready", matchWear.look, matchWear.gear)) {
+              filmReady.preparedWear = matchWear.id;
+              if (!packsFilm() || filmReady.pixels) warmFirstContact(filmReady, matchWear);
+            }
+            return;
+          }
+          if (!filmReady.rows) filmReady.rows = Object.values(filmReady.clips).reduce((rows, clip) => rows.concat(clip.ready), []);
+          prepareOutfit(filmReady, "ready", filmReady.rows);
+        }
+      } else if (!announcedWear && helloKit && helloKit !== "starter-whites") {
+        if (guardPage && guardPage.layers) guardPixels(guardPage);
+        if (!filmReady) return;
+        filmMask(filmReady, "ready", "kit");
+        filmMask(filmReady, "ready", "gear");
+      }
+    }
+
+    // On a dongle decode the 4 MP WebP straight into the bitmap the
+    // TV keeps. Avoid queuing a second full image decode ahead of the field.
+    // A kept URL is local. Older decoders can still use the image path.
+    function loadShotPage(url) {
+      if (!packsFilm()) return loadImage(url);
+      return fetch(url).then(response => {
+        if (!response.ok) throw new Error("Shot sheet unavailable");
+        return response.blob();
+      }).then(blob => window.createImageBitmap(blob)).catch(() => loadImage(url));
+    }
+
+    // Start on receipt of the first filmed batter, ahead of its draw. A
+    // transient failure must not lock a whole innings to the old pieces.
+    // Retry only while the sender still needs the take, never on a timer.
+    function prepareFilm() {
+      prepareGuard();
+      if (released || filmPending || performance.now() < filmRetryAt) return;
+      if (filmReady) { warmFilmKit(); return; }
+      const generation = pictureLoadGeneration;
+      filmPending = true;
+      const sheet = filmFile("ready.webp");
+      Promise.all([
+        fetch(filmFile("index.json")).then(response => response.ok ? response.json() : null).catch(() => null),
+        filmFailures ? loadShotPage(sheet) : keptURL(sheet).then(loadShotPage)
+      ]).then(([book, image]) => {
+        const stale = released || generation !== pictureLoadGeneration;
+        if (stale || !book || book.version !== 2 || !book.clips) {
+          if (image.close) image.close();
+          if (stale) return;
+          throw new Error("Invalid batting index");
+        }
+        filmPending = false;
+        filmReady = { clips: book.clips, wardrobes: book.wardrobes, image };
+        if (image.close) warmShots(filmReady);
+        else pinFilm(filmReady);
+        warmFilmKit();
+        filmChanged();
+      }).catch(() => {
+        if (released || generation !== pictureLoadGeneration) return;
+        filmPending = false;
+        filmRetryAt = performance.now() + Math.min(30000, 1000 * 2 ** filmFailures);
+        filmFailures++;
+      });
+    }
+
+    function filmPicture(shot, tick, look, gear, style) {
+      const generation = pictureLoadGeneration;
+      if (!filmReady || !guardPage) prepareFilm();
+      if (filmReady && !Object.prototype.hasOwnProperty.call(filmReady.clips, shot)) return undefined;
+      const clip = filmReady && filmReady.clips[shot];
+      // The opening and shared pages carry the full pickup. Replacing the
+      // last take with an entire on-drive sheet at guard churned two large
+      // images per ball, even for a whole over of identical shots.
+      const pickup = shot === "onDrive" && tick <= 270;
+      // A declared outfit uses the prepared full-innings texture, just
+      // like a light receiver. Avoid downloading and tinting a new 4 MP
+      // layer on a shot change. Whites keep the original detail path.
+      const prepared = matchWear && matchWear.id === wearKey(look, gear, style);
+      if (prepared && on && !rehearsing) startLiveKit();
+      const detailed = !prepared && !pickup && filmDetail && filmDetail.shot === shot;
+      if (clip && !prepared && !pickup && !detailed && !startsLight && !core.isWeakDongle(navigator.userAgent) && !filmLoading && !filmErrors.has(shot)) {
+        filmLoading = shot;
+        if (!filmURLs.has(shot)) filmURLs.set(shot, keptURL(filmFile(shot + ".webp")));
+        filmURLs.get(shot).then(url => loadImage(url)).then(image => {
+          if (released || generation !== pictureLoadGeneration) return;
+          releaseFilm(filmDetail);
+          filmDetail = { shot, image };
+          pinFilm(filmDetail);
+          filmLoading = null;
+          filmChanged();
+        }).catch(() => {
+          if (generation === pictureLoadGeneration) { filmErrors.add(shot); filmLoading = null; }
+        });
+      }
+      function frameFrom(page, name, rows, quality, fixedTick) {
+        if (!page || !Array.isArray(rows) || !rows.length) return null;
+        const image = page.image, sheet = image || page.pixels;
+        let at = fixedTick === undefined ? tick : fixedTick;
+        const last = compactPose;
+        if (fixedTick === undefined && quality !== "ready" && last && last.shot === shot) {
+          if (tick > last.clock) at = Math.max(tick, last.shown);
+          else if (tick < last.clock) at = Math.min(tick, last.shown);
+          else at = last.shown;
+        }
+        // Same four-tick margin around each pickup midpoint as the phone.
+        if (fixedTick === undefined && pickup && pickupTick !== null && Math.abs(tick-pickupTick) <= 19) at = pickupTick;
+        let lo = 0, hi = rows.length - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (rows[mid][0] < at) lo = mid;
+          else hi = mid;
+        }
+        const row = at - rows[lo][0] < rows[hi][0] - at ? rows[lo] : rows[hi];
+        if (row.length !== 13 || !row.every(Number.isFinite) || row[1] < 0 || row[2] < 0 || row[3] <= 0 || row[4] <= 0 ||
+            row[1]+row[3] > (sheet.naturalWidth || sheet.width) || row[2]+row[4] > (sheet.naturalHeight || sheet.height)) return null;
+        const key = "batting-v2:" + shot + ":" + row[0] + ":" + quality;
+        const size = { width: row[3], height: row[4] };
+        const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+        let picture;
+        if (look || gear) {
+          if (page === guardPage && !guardPixels(page)) return null;
+          const worn = dressedFilm(page, name, key, cut, look, gear, style);
+          if (!worn) return null;
+          picture = { ...worn, size };
+        } else if (!image) {
+          picture = { ...plainFilm(page, key, cut), size };
+        } else {
+          picture = { key, image, size, cut };
+        }
+        filmPictures.set(picture.key, picture);
+        // Fixed body pieces must not advance the pickup clock or count as extra poses.
+        if (fixedTick !== undefined) return { key: picture.key, row };
+        // Only an image that actually reached the screen anchors a resolution change.
+        pickupTick = pickup ? row[0] : null;
+        if (quality === "ready") compactPose = { shot, clock: tick, shown: row[0] };
+        else if (last && (last.shot !== shot || (tick !== last.clock && at === tick))) compactPose = null;
+        filmDraws++;
+        return { key: picture.key, row,
+          part: pickup ? t => frameFrom(page, name, rows, quality, t) : null };
+      }
+      if (detailed) {
+        const picture = frameFrom(filmDetail, shot, clip.frames, "hd");
+        if (picture) return picture;
+      }
+      if (guardPage && shot === "onDrive" && tick <= 360) {
+        const picture = frameFrom(guardPage, "guard", guardPage.rows, "guard");
+        if (picture) {
+          guardDraws++;
+          // The guard can be on screen while the phone still holds its first ball.
+          // Warm the masks the next shot will need in this kit during that hold.
+          const colours = look && core.lookColours(look);
+          const cloth = (gear && core.gearColours(gear).pads) || (colours && (colours[0] || colours[1]));
+          const equipment = gear || (colours && colours[2]);
+          const clothReady = !cloth || (filmReady && filmMask(filmReady, "ready", "kit"));
+          const gearReady = !equipment || (filmReady && filmMask(filmReady, "ready", "gear"));
+          const preparing = prepared && filmReady && filmReady.outfit && !filmReady.outfit.ready && !filmReady.outfit.failed;
+          if (!filmReady || !clothReady || !gearReady || preparing) guardWaitingForShots = true;
+          return picture;
+        }
+      }
+      return clip ? frameFrom(filmReady, "ready", clip.ready, "ready") : null;
+    }
+
     function pictureFor(key) {
+      if (filmPictures.has(key)) return filmPictures.get(key);
       if (!rehearsing && selectedPictures && selectedPictures.has(key)) {
         const chosen = selectedPictures.get(key), image = images.get(chosen);
         if (image) return drawable(chosen, image, sizes.get(chosen));
@@ -2187,6 +2891,7 @@
     }
 
     function pictureSize(key) {
+      if (filmPictures.has(key)) return filmPictures.get(key).size;
       const picture = pictures.get(key);
       return sizes.get(key) || (picture ? { width: picture.width, height: picture.height } : core.pictureSize(key));
     }
@@ -2358,6 +3063,19 @@
     }
 
     function drawFrame(frame, batter) {
+      guardWaitingForShots = false;
+      filmPictures.clear();
+      frame = core.resolveBatting(frame, filmPicture);
+      const slot = frame && hasLiveSlot(frame);
+      const supplied = batter === undefined ? live.current : batter;
+      const liveBatter = slot && supplied ? core.resolveBatting(supplied, filmPicture, true) : null;
+      // Older field-only streams can leave a live slot empty. A current
+      // phone promises a filmed striker before its first playable frame.
+      if (!frame || (slot && !liveBatter && (supplied || (senderUsesFilm && on && !wholeSent && !rehearsing)))) {
+        if (!rehearsing) filmWaiting = true;
+        return false;
+      }
+      if (!rehearsing) filmWaiting = false;
       const started = performance.now();
       if (!rehearsing) { drawDyed = new Set(); drawPlainLook = new Set(); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2400,9 +3118,9 @@
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
-        live: batter === undefined ? live.current : batter, cacheLive: !rehearsing }, 0, drawn);
+        live: liveBatter, cacheLive: !rehearsing }, 0, drawn);
       if (tune.shade === "canvas") drawShade();
-      if (rehearsing) return;
+      if (rehearsing) return true;
       // Receiver 90: a dyed piece it couldn't draw, or dyed and photographed pieces together: the whole batter in the
       // photographed pieces, drawn again at once.
       if (drawDyed && drawDyed.size) {
@@ -2419,6 +3137,7 @@
       if (drawn && !drawn.full) canvasDrawn = core.mergeRects(drawn.rects, canvas.width, canvas.height);
       counters.drawMs.push(performance.now() - started);
       counters.draws += 1;
+      return true;
     }
 
     // The broadcast shading (CSS .scene-shade) drawn on the canvas: the top
@@ -3332,7 +4051,7 @@
       // stadium itself while the phone holds its first ball (CastSceneStreamer.steadyLimit).
       // Receiver 111: a stadium that came on cold stays under the picture until its drawing is warm too (COVER_MS at most,
       // as ever), and is watched for steady from the moment it shows: drawn under the picture it hitched (receiver 70).
-      if (root.dataset.warming && (local >= coverUntil
+      if (root.dataset.warming && ((local >= coverUntil && !filmWaiting)
         || (wholeSent && (!framePhoto || (!photoPending && layerShownAt && local - layerShownAt >= 30))
           && (document.body.dataset.card !== "picture" || (layersWarm() && (!coldOn || drawingWarm())))))) {
         const cold = coldOn;
@@ -3348,9 +4067,8 @@
       // A frame already on screen is drawn again only while blending.
       let drew = false;
       // Receiver 113: a frame with cold pictures may wait a frame or two while they are warmed (holdsForCold).
-      if (result && ((result.blended && tune.blend) || result.stamp !== lastStamp || needsRedraw) && !holdsForCold(result.frame, local)) {
-        const missingBefore = counters.missing;
-        drawFrame(result.frame);
+      const missingBefore = counters.missing;
+      if (result && ((result.blended && tune.blend) || result.stamp !== lastStamp || needsRedraw) && !holdsForCold(result.frame, local) && drawFrame(result.frame)) {
         noteWhole(missingBefore);
         shownFrame = result.frame;
         drew = true;
@@ -3466,6 +4184,15 @@
         // The receiver's own files read from the TV and fetched this page (receiver 77, keptURL);
         // numbers, not a list: a phone's log writes each field on one line.
         if (keptDb) { stats.kept = keptCounts.read; stats.fetched = keptCounts.fetched; if (keptCounts.carried) stats.carried = keptCounts.carried; }
+        if (filmReady || filmPending || filmFailures) {
+          stats.film = filmDraws;
+          if (guardDraws) stats.guardFilm = guardDraws;
+          stats.filmFailures = filmFailures;
+        }
+        // Receiver 160: strips of the batter's sheets read since the last report, their ms and the longest one's; and the
+        // page's longest stop with the stadium off.
+        if (counters.packed) { stats.packed = counters.packed; stats.packMs = Math.round(counters.packMs); stats.packMax = Number(counters.packMax.toFixed(1)); }
+        if (on && counters.offLag) { stats.offLag = Math.round(counters.offLag); counters.offLag = 0; }
         if (steadyWatch.verdict) stats.steady = steadyWatch.verdict.fps;
         if (counters.pose.length) {
           stats.pose = Math.round(core.percentile(counters.pose, 0.5));
@@ -3488,6 +4215,7 @@
         counters.js = 0; counters.long = 0; counters.lag = [];
         counters.partly = 0; counters.stale = [];
         counters.coldHeld = 0; counters.warmedLate = 0; counters.refFrames = 0; counters.refMiss = 0;
+        counters.packed = 0; counters.packMs = 0; counters.packMax = 0;
       }
     }
 
@@ -3546,6 +4274,7 @@
         lastAcknowledgedStamp = null;
         if (rehearsal.wanted || rehearsal.canvas) endRehearsal();
         wholeSent = false;
+        filmWaiting = false;
         steadyWatch.reset();
         root.dataset.warming = "1";
         // Receiver 70: the phone's picture covers the stadium until it is drawn (uncover).
@@ -3614,6 +4343,9 @@
       const ready = { t: "ready", scene: 1, pic: 1, card: 1, live: 1, setup: 1, whole: 1, predict: 1, shared: 1, inset: insetOff ? 0 : 1, steady: 1, refs: 1, ground: 1,
         held: options.heldKeep || 0, cards: options.heldCards ? options.heldCards() : [], screen: screenPixels(), version: VERSION, ua: navigator.userAgent, have };
       // A weak dongle: the phone sends frames and live batters at its pace.
+      // The phone may now omit the old body after each A command. Earlier
+      // senders still include it and earlier receivers never opt in.
+      if (senderUsesFilm) ready.film = 2;
       if (plan.weak) ready.weak = 1;
       // Receiver 116: a Chromecast Ultra's light plan (one opaque canvas); phones need do nothing about it.
       if (plan.light) ready.light = 1;
@@ -3673,6 +4405,8 @@
       switch (message.t) {
         case "hello":
           hasHello = true;
+          senderUsesFilm = message.film === 2;
+          pickupTick = compactPose = null;
           // Receiver 112: a new cast's photo layers are counted afresh (evictLayers).
           layerSession += 1; sessionOnMs = 0; lastLayerCheck = 0;
           if (window.RallycadeDye) window.RallycadeDye.prepare();
@@ -3700,6 +4434,11 @@
           wholeSent = false;
           // Receiver 60: the phone's kit, whose cached pieces load with the batter's.
           helloKit = typeof message.kit === "string" ? message.kit : null;
+          counters.offLag = 0;
+          announcedWear = Array.isArray(message.filmWear) && message.filmWear.length === 3;
+          if (announcedWear) selectFilmWear(...message.filmWear);
+          else selectFilmWear(null, null, null);
+          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           helloGround = groundKey(message.ground);
           // Receiver 85: a phone's new connection sends its pieces anew (Android every cast): each a new look's again.
           piecesHeld.clear();
@@ -3912,7 +4651,19 @@
       if (released) return;
       released = true;
       pictureLoadGeneration += 1;
+      filmPending = false;
+      filmRetryAt = filmFailures = filmDraws = 0;
+      [guardPage, filmReady, filmDetail].forEach(releaseFilm);
+      matchWear = null;
+      announcedWear = false;
+      filmReady = filmLoading = filmDetail = guardPage = compactPose = pickupTick = null;
+      guardLoading = guardWaitingForShots = false;
+      guardRetryAt = guardDraws = 0;
+      filmPictures.clear();
+      filmErrors.clear();
+      filmURLs.clear();
       hasHello = false;
+      senderUsesFilm = false;
       if (window.RallycadeDye) window.RallycadeDye.release();
       on = false;
       bitmaps.forEach((bitmap) => { try { if (bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
@@ -3970,6 +4721,8 @@
       if (released || setAside) return;
       setAside = true;
       const hadHello = hasHello;
+      const hadFilm = senderUsesFilm;
+      const hadWear = announcedWear, coming = matchWear;
       gameReleases += 1;
       // The phone's composed pictures keep their commands, without their pixels.
       const kept = [];
@@ -3983,6 +4736,10 @@
       // Not going away: the page carries on (the phone's hello with it), the next game's pictures load into what this let go.
       released = false;
       hasHello = hadHello;
+      senderUsesFilm = hadFilm;
+      announcedWear = hadWear;
+      matchWear = coming;
+      if (matchWear) { matchWear.waitSince = null; matchWear.started = false; }
       loading.clear();
       warmed.clear();
       preloadQueue = [];

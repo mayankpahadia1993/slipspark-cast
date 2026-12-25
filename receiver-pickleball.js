@@ -39,6 +39,7 @@
   // Receiver 129 (Dec 5 2026, the owner: "make sure full screen is being used nicely"): Doubles' plate, the tall plate
   // widened to 16:9 (a "P" with a sixth value 2, core DOUBLES_COURT): the whole court and its four players fill the TV.
   // The hello's `dbl: 1` says this TV has it.
+  // Receiver 132 recovers a filmed cricket batter after a failed first load.
   // Receiver 133 (Dec 8 2026; 130-132 are cricket's): an Android or Google TV draws the far player from his full sheets
   // (core.farSmall; a Chromecast dongle keeps receiver 112's small copies) and the ready says `farFull: 1`. Side by Side's
   // halves zoomed 1.25x on a TV are the phones' (shared/pickleball/split-view.json); this page draws them as it is sent.
@@ -46,7 +47,8 @@
   // `yb`, `ax`; core bannerBox).
   // Receiver 135 (Dec 8 2026): Glow Night's Tall picture (a split screen's half) on the tall camera, 1254 x 1254 like every
   // venue's (it was its own 1280 x 960 from a lower camera, squeezed into the square, its court off the players').
-  const RECEIVER_VERSION = 135;
+  // Receiver 147: the near paddle can follow the newest frame while the court buffers.
+  const RECEIVER_VERSION = 162;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1106,7 +1108,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 3 };
+              paddle: 1, locker: 3, response: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
