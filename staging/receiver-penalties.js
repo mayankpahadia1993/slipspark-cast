@@ -60,6 +60,7 @@
 .pn-side { min-width: 230px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .pn-side strong { font-size: 124px; line-height: .9; font-weight: 900; font-variant-numeric: tabular-nums; color: rgba(252,245,222,.78); }
 .pn-side.won strong { color: var(--gold); }
+.pn-side.one strong { line-height: 1.2; }
 .pn-side span { font-size: 18px; line-height: 1; font-weight: 900; letter-spacing: 3px; color: rgba(252,245,222,.74); }
 .pn-dash { font-style: normal; font-size: 64px; font-weight: 900; color: rgba(252,245,222,.42); }
 .pn-side .pn-dots i { box-shadow: inset 0 0 0 2.4px rgba(252,245,222,.35); }
@@ -340,6 +341,7 @@
       if (key === hudKey) return;
       hudKey = key;
       const v = core.hudView(h, words);
+      show(parts.rows.children[1], v.rows.length > 1);
       v.rows.forEach((row, i) => {
         const node = parts.rows.children[i];
         node.classList.toggle("on", row.kicking);
@@ -356,9 +358,11 @@
     function renderResult() {
       const r = core.resultView(resultWords), sides = parts["result-sides"].querySelectorAll(".pn-side");
       setText(parts["result-eyebrow"], r.eyebrow); setText(parts["result-title"], r.title); parts["result-title"].classList.toggle("won", r.won);
+      show(sides[1], r.sides.length > 1); show(parts["result-sides"].querySelector(".pn-dash"), r.sides.length > 1);
+      sides[0].classList.toggle("one", r.sides.length === 1);
       r.sides.forEach((side, i) => {
         sides[i].classList.toggle("won", i === 0 ? r.won : !r.won);
-        setText(sides[i].querySelector("strong"), side.goals); setText(sides[i].querySelector("span"), side.name); dots(sides[i].querySelector(".pn-dots"), side.dots);
+        setText(sides[i].querySelector("strong"), side.goals); setText(sides[i].querySelector("span"), side.name); show(sides[i].querySelector("span"), !!side.name); dots(sides[i].querySelector(".pn-dots"), side.dots);
       });
       setText(parts["result-level"], r.level ? "Level " + r.level : ""); setText(parts["result-facts"], r.facts); show(parts["result-facts"], !!r.facts);
     }

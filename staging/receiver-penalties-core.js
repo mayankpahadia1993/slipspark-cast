@@ -341,9 +341,10 @@
   }
   const places = (value, plain) => (Number.isInteger(value) && value >= 1 && value <= 12 ? value : plain);
 
+  // `one`: a round of one side's kicks (Striker, Goalkeeping), whose score is the first row alone.
   function matchWords(match) {
     const m = match || {};
-    return { eyebrow: text(m.eyebrow, "SOCCER · PENALTIES"), you: text(m.you, "YOU"), computer: text(m.computer, "COMPUTER"), places: places(m.places, 5), level: text(m.level), sudden: text(m.sudden, "Sudden death"),
+    return { one: m.one === 1, eyebrow: text(m.eyebrow, "SOCCER · PENALTIES"), you: text(m.you, "YOU"), computer: text(m.computer, "COMPUTER"), places: places(m.places, 5), level: text(m.level), sudden: text(m.sudden, "Sudden death"),
       paused: text(m.paused, "Paused"), lost: text(m.lost, "Step back into the picture"), loading: text(m.loading, "Getting the stadium ready"),
       loadingDetail: text(m.loadingDetail, "The shootout starts on your phone; the TV joins in a moment.") };
   }
@@ -352,7 +353,7 @@
   function hudView(h, words) {
     const w = words || matchWords(null), v = h || {}, you = kicks(v.y), computer = kicks(v.c), paused = v.p === 1 || v.p === 2;
     const row = (name, taken, side) => ({ name, goals: taken.filter(Boolean).length, dots: dots(taken, w.places), kicking: v.k === side });
-    return { rows: [row(w.you, you, 1), row(w.computer, computer, 2)], foot: v.s === 1 ? ["", w.sudden.toUpperCase()] : ["LEVEL", w.level.toUpperCase()],
+    return { rows: w.one ? [row(w.you, you, 1)] : [row(w.you, you, 1), row(w.computer, computer, 2)], foot: v.s === 1 ? ["", w.sudden.toUpperCase()] : ["LEVEL", w.level.toUpperCase()],
       line: paused ? "" : text(v.l), tone: v.t > 0 ? 1 : v.t < 0 ? -1 : 0, pause: paused ? (v.p === 2 ? w.lost : w.paused) : null };
   }
 
@@ -364,8 +365,10 @@
 
   function resultView(result) {
     const r = result || {}, you = kicks(r.y), computer = kicks(r.c), n = Math.min(12, Math.max(places(r.places, 5), you.length, computer.length));
-    const side = (name, taken) => ({ name, goals: taken.filter(Boolean).length, dots: dots(taken, n) });
-    return { eyebrow: text(r.eyebrow, "SOCCER · PENALTIES"), title: text(r.title), won: r.won === 1, sides: [side(text(r.you, "YOU"), you), side(text(r.computer, "COMPUTER"), computer)],
+    const count = (taken) => taken.filter(Boolean).length, side = (name, taken) => ({ name, goals: count(taken), dots: dots(taken, n) });
+    // One side's kicks: how many of them, named by the title over it.
+    const one = () => ({ name: "", goals: count(you) + "/" + you.length, dots: dots(you, n) });
+    return { eyebrow: text(r.eyebrow, "SOCCER · PENALTIES"), title: text(r.title), won: r.won === 1, sides: r.one === 1 ? [one()] : [side(text(r.you, "YOU"), you), side(text(r.computer, "COMPUTER"), computer)],
       level: text(r.level).toUpperCase(), facts: text(r.facts) };
   }
 
