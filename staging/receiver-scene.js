@@ -599,8 +599,6 @@
     function mayLoad(key) { return cricketWanted || (selectedGame === null && onThisTV(key)); }
     function selectGame(game) {
       const before = selectedGame;
-      // Penalty Shootout chosen is, to the stadium, what pickleball chosen is: another game has the TV.
-      if (game === "penalties") game = "pickleball";
       selectedGame = game === "cricket" || game === "pickleball" ? game : null;
       // Receiver 117: pickleball chosen, the stadium lets go of what it holds; pickleball left, it loads it all again and
       // is warmed as a fresh cast's stadium is (`setAsideForGame`, `bringBackForGame`).

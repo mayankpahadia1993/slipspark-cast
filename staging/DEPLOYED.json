@@ -1,31 +1,42 @@
 {
   "environment": "staging",
-  "commit": "1ea51ac3f7068655f742eae5d8ca6e6aedf9b0b3",
-  "subject": "Design note: what the whole browser holds in each half, receivers 159, 161 and 162",
-  "receiverTree": "3146f05314a2ef5dc4e97501f2959cb496756c02",
+  "commit": "09363321a10c593e543869dbc4c4fbd91903aa72",
+  "subject": "Pin RallyCade 3.1.18 for internal builds 609 and 27818",
+  "receiverTree": "ed36239a1fc0fc5971506a42292d63c60d18f645",
   "revision": 162,
-  "deployedAt": "2026-12-25T22:54:43Z",
+  "deployedAt": "2026-12-25T23:32:40Z",
   "previous": {
-    "tree": "10a2f32bbfaf9eb4e065a3eab9a0c35aa4c836e5",
+    "tree": "3146f05314a2ef5dc4e97501f2959cb496756c02",
     "changed": [
       "README.md",
       "index.html",
-      "receiver-boxing.js",
+      "receiver-core.js",
       "receiver-pickleball.js",
-      "receiver-scene.js"
+      "receiver-scene.js",
+      "receiver.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "10a2f32bbfaf9eb4e065a3eab9a0c35aa4c836e5",
+      "changed": [
+        "README.md",
+        "index.html",
+        "receiver-core.js",
+        "receiver-pickleball.js",
+        "receiver-scene.js",
+        "receiver.js"
+      ]
+    },
     {
       "tree": "23277117e0ad8a4c0ca8b0f55f36174aad5f13d2",
       "changed": [
         "README.md",
         "index.html",
-        "receiver-boxing.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
+        "receiver-core.js",
         "receiver-pickleball.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver.js"
       ]
     },
     {
@@ -34,12 +45,11 @@
         "README.md",
         "batting-guard/ready-masks.bin",
         "index.html",
-        "receiver-boxing.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
+        "receiver-core.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver.js"
       ]
     },
     {
@@ -48,29 +58,11 @@
         "README.md",
         "batting-guard/ready-masks.bin",
         "index.html",
-        "receiver-boxing.js",
         "receiver-core.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
-        "receiver-scene.js"
-      ]
-    },
-    {
-      "tree": "29fb01f80d530e008373ef14265b5a1c52926a3f",
-      "changed": [
-        "README.md",
-        "batting-guard/ready-masks.bin",
-        "index.html",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver.js"
       ]
     }
   ]
