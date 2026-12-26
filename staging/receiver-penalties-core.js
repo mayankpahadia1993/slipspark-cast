@@ -58,6 +58,9 @@
     const ops = [];
     let skipped = 0;
     for (const op of message.o) { const made = decodeOp(op); if (made) ops.push(made); else skipped += 1; }
+    // Optional sender finish. Older phones and unknown finishes keep the default ball.
+    const gear = message.gear === "ember" ? "#F2653B" : message.gear === "tide" ? "#18BFA8" : null;
+    if (gear) for (const op of ops) if (op.k === "b") op.gear = gear;
     // A shadow is of what comes next.
     ops.forEach((op, i) => { if (op.k === "s" && ops[i + 1] && ops[i + 1].k === "f") op.of = ops[i + 1].who; });
     const plate = ops.find((op) => op.k === "p");
@@ -235,7 +238,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (!pictures.brushes) { ctx.fillStyle = "rgb(230,235,242)"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); return; }
     ctx.drawImage(pictures.brushes.light, x - r, y - r, r * 2, r * 2);
-    ctx.fillStyle = "rgba(23,28,38,0.92)";
+    ctx.fillStyle = op.gear || "rgba(23,28,38,0.92)";
     ctx.beginPath();
     const size = 0.36;
     for (const patch of patches(op.roll, op.axis)) {

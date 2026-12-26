@@ -113,7 +113,13 @@
       : { x: 0, y: 0, zoom: 1, tip: 0, aboutX: crop.x + crop.width / 2, aboutY: crop.y + crop.height / 2 };
     const ops = [];
     let skipped = 0;
-    for (const raw of message.o) { const op = decodeOp(raw); if (op) ops.push(op); else skipped += 1; }
+    const gear = message.gear === "ember" ? "#F2653B" : message.gear === "tide" ? "#18BFA8" : null;
+    for (const raw of message.o) {
+      const op = decodeOp(raw);
+      if (!op) { skipped += 1; continue; }
+      if (op.kind === "g" && gear) op.gear = gear;
+      ops.push(op);
+    }
     const point = (value, count) => (Array.isArray(value) && value.length >= count && finite(value.slice(0, count).map(Number)) ? value.slice(0, count).map(tenth) : null);
     return { n: Number(message.n) || 0, s: Number(message.s), c: Number.isFinite(Number(message.c)) ? Number(message.c) : 0, crop, camera, ops, skipped,
       head: point(message.hd, 3), mitt: point(message.mt, 2), hud: message.h && typeof message.h === "object" ? message.h : null };
@@ -338,20 +344,34 @@
     const fist = art.fist, root = art.root, far = fist && root ? Math.hypot(root[0] - fist[0], root[1] - fist[1]) : 0;
     // Canvas pixels a sheet pixel, and the layer the frame needs at that size (a pixel to spare all round).
     const k = sprite.scale * (unit > 0 ? unit : 1), wide = Math.ceil(trim[2] * k) + 2, high = Math.ceil(trim[3] * k) + 2;
-    const own = sprite.fade > 0.001 && far > 1 && typeof layer === "function" && wide * high <= LAYER_MOST ? layer(wide, high) : null;
+    const fade = sprite.fade > 0.001 && far > 1;
+    const tint = sprite.gear && fist && fist[2] > 0;
+    const own = (fade || tint) && typeof layer === "function" && wide * high <= LAYER_MOST ? layer(wide, high) : null;
     if (own && own.ctx && own.canvas) {
       const c = own.ctx, share = 1 - Math.min(1, sprite.fade);
       c.setTransform(k, 0, 0, k, 1 - trim[0] * k, 1 - trim[1] * k);
       c.globalCompositeOperation = "source-over";
       twice(c, 1);
-      const gradient = c.createLinearGradient(fist[0] + (root[0] - fist[0]) * share, fist[1] + (root[1] - fist[1]) * share, root[0], root[1]);
-      gradient.addColorStop(0, "rgba(0,0,0,1)");
-      gradient.addColorStop(1, "rgba(0,0,0,0)");
-      c.globalCompositeOperation = "destination-in";
-      c.globalAlpha = 1;
-      c.fillStyle = gradient;
-      c.fillRect(trim[0] - 2 / k, trim[1] - 2 / k, trim[2] + 4 / k, trim[3] + 4 / k);
-      c.globalCompositeOperation = "source-over";
+      // Limit the finish to the glove on its own layer. The arm, opponent and stage keep their colors.
+      if (tint) {
+        c.globalCompositeOperation = "source-atop";
+        c.globalAlpha = 0.65;
+        c.fillStyle = sprite.gear;
+        c.beginPath();
+        c.arc(fist[0], fist[1], fist[2] * 1.1, 0, 2 * Math.PI);
+        c.fill();
+        c.globalCompositeOperation = "source-over";
+      }
+      if (fade) {
+        const gradient = c.createLinearGradient(fist[0] + (root[0] - fist[0]) * share, fist[1] + (root[1] - fist[1]) * share, root[0], root[1]);
+        gradient.addColorStop(0, "rgba(0,0,0,1)");
+        gradient.addColorStop(1, "rgba(0,0,0,0)");
+        c.globalCompositeOperation = "destination-in";
+        c.globalAlpha = 1;
+        c.fillStyle = gradient;
+        c.fillRect(trim[0] - 2 / k, trim[1] - 2 / k, trim[2] + 4 / k, trim[3] + 4 / k);
+        c.globalCompositeOperation = "source-over";
+      }
       ctx.globalAlpha = alpha;
       ctx.drawImage(own.canvas, 0, 0, wide, high, trim[0] - 1 / k, trim[1] - 1 / k, wide / k, high / k);
     } else twice(ctx, alpha);

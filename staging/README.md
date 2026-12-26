@@ -96,3 +96,10 @@ Drawing parity with the phone and a real-Chromecast bench: `scripts/cast-scene-c
 Google Cast setup requires a registered Custom Receiver using the production URL. The receiver application IDs are `SLIPSPARK_CAST_APP_ID` (production) and `SLIPSPARK_CAST_STAGING_APP_ID` (staging) in `project.yml`, the iOS app picking one at launch, and `CAST_APP_ID` in `android/app/build.gradle.kts` (from `PLAY_TESTING`, `android/buildSrc` `CastReceiverApp`); regenerate the project and verify that the Bonjour service entries expand to both IDs. Keep relay casting disabled in the Cast Developer Console so gameplay state remains local to the selected network.
 
 Registered receiver IDs: `CE947E6B` (production, the site's root: App Store installs and Android production bundles) and `9AFC369F` ("RallyCade Staging", published unlisted since Nov 11 2026, the site's `staging/` folder: testers' builds, Debug builds and the bench scripts). `scripts/deploy-cast-receiver.sh --staging` publishes this folder to `staging/`, `--promote` moves it to production. Served from a `staging/` folder the receiver keeps its own localStorage and IndexedDB names. See "Chromecast environments" in `docs/design/CAST_SCENE.md`.
+
+### Equipped gear in Soccer and Boxing
+
+The optional `gear` field on a gameplay frame carries `ember` or `tide`. Tint the ball patches or
+the local player's gloves only. A missing or unknown finish keeps the original art. Never send an item
+list, account or receipt. Replay both with `CastReceiverTests/receiver-sport-gear.test.cjs`. Include the receiver
+in the sandbox rollout and check that older receivers keep drawing the default look.
