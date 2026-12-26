@@ -303,9 +303,14 @@
     }
 
     // A match's start: held under the card until every picture is in, then `go` once its frames follow each other closely
-    // (or after `steadyCap`). A phone that waits for `go` begins its match then; none waits more than 4 s.
+    // (or after `steadyCap`). A phone that waits for `go` begins its match then; the phone also has its own safety timeout.
     const START = { cap: 3500, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000, clockOffset = null;
+    function cover(waiting) {
+      if (!options.manualClock && window.RallycadeLoading && window.RallycadeLoading.wait) {
+        window.RallycadeLoading.wait(name, waiting);
+      }
+    }
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
@@ -317,18 +322,26 @@
       const steady = s.steady >= START.steadyFrames;
       if (!s.told && (steady || since >= START.cap || (s.shown !== null && since - s.shown >= START.steadyCap))) {
         s.told = true;
+        cover(false);
         send({ t: "go", ms: Math.round(since), why: steady ? "steady" : "cap", shown: s.shown === null ? null : Math.round(s.shown) });
       }
       if (s.told && drawn) starting = null;
     }
     function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
 
+    // During the disconnect grace period the last match stays on screen,
+    // but a returning phone needs a new go for its own clock and frames.
+    let rejoining = false;
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
+      const began = next === "match" && (view !== "match" || rejoining);
+      rejoining = false;
+      if (next !== "match") cover(false);
+      else if (began) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
       if (message.match) { words = core.matchWords(message.match); hudKey = ""; }
-      if (next === "match" && view !== "match") {
+      if (began) {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
         drawn = false; lastKey = ""; lastPeople = {}; hudKey = "";
         matchAt = now(); shownAt = null;
@@ -422,7 +435,7 @@
         case "view": setView(message); break;
         case "f": {
           // A frame with no view before it (the message was lost): the match is on.
-          if (view !== "match") setView({ v: "match" });
+          if (view !== "match" || rejoining) setView({ v: "match" });
           const decoded = core.decodeFrame(message);
           if (!decoded) return null;
           const local = now();
@@ -434,13 +447,16 @@
           return decoded;
         }
         // The match left the phone's screen: its last picture stays until the view says what is next.
-        case "end": stop(); break;
+        case "end": cover(false); stop(); break;
       }
       return null;
     }
 
     // The phone left: the last frame stays a while with a chip, then the overlay goes (as the other games').
     function senderLeft(graceMs) {
+      rejoining = view === "match";
+      starting = null;
+      cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }
       return setTimeout(() => { setView({ v: "off" }); if (parts.chip) parts.chip.hidden = true; }, graceMs || 20000);
@@ -454,7 +470,7 @@
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return store.plan || currentMemoryPlan(); }, store, send,
       loaded: () => store.ready, get failed() { return store.failed; },
       stats: () => maybeReport(true), held: () => ({ files: store.files, mb: store.mb, plan: store.plan ? store.plan.name : null, releases }),
-      release() { stop(); letGo(); asked = false; }
+      release() { cover(false); stop(); letGo(); asked = false; }
     };
     return api;
   }
