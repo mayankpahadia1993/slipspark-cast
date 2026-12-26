@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 173;
+  const RECEIVER_VERSION = 175;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -544,7 +544,7 @@
     // first serve until then, so what stutters is a court where nobody moves yet. An older phone plays on underneath, as
     // it did while a sheet was missing. Never longer than `START.cap` from the match coming on (the phones' own cap is
     // 4 s). The hello's `hold: 0` (benches) starts as receiver 96 did. Not on a manual clock (the film, tests' own draws).
-    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100, loopTimeout: 750 };
     let loading = 0, holdOn = !options.manualClock, starting = null, matchAt = null, statsEvery = 2000;
     // Receiver 109: when the match's own frames began to show (warm reports count from here), null while none do.
     let shownAt = null;
@@ -602,8 +602,23 @@
       // An idle animation loop (or drawing a frozen, seconds-old packet)
       // cannot release a serve. Observe the last completed draw. Older
       // senders retain the original short go deadline.
-      const current = !s.wait || (drawn && stats.stale <= 350 && stats.lastDraw === s.last);
-      if (s.last !== null) s.steady = current && t - s.last <= START.steadyGap ? s.steady + 1 : 0;
+      if (s.wait) {
+        // A 25 fps Ultra can alternate 33 and 53 ms draws. Measure the
+        // source packets it presents. A repeated packet cannot advance the
+        // count. Drop the run on a pause or when the displayed court is old.
+        const fresh = drawn && stats.lastDraw === s.last && stats.stale <= 350;
+        if (!fresh || (s.previous != null && t - s.progressAt > START.maxProgressGap)) {
+          s.steady = 0;
+          s.previous = null;
+        }
+        if (fresh && s.presented != null && (s.previous == null || s.presented > s.previous)) {
+          if (s.previous != null) s.steady++;
+          s.previous = s.presented;
+          s.progressAt = t;
+        }
+      } else if (s.last !== null) {
+        s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0;
+      }
       s.last = t;
       const expired = s.wait ? since >= 20000 : since - s.shown >= START.steadyCap || since >= START.cap;
       if (s.steady >= START.steadyFrames || expired) {
@@ -898,6 +913,7 @@
       stats.drawMs.push(now() - started);
       if (stats.lastDraw !== null) stats.draws.push(local - stats.lastDraw);
       stats.lastDraw = local;
+      if (starting && starting.wait) starting.presented = shown.frame.s;
       stats.stale = shown.stale; stats.queue = shown.ahead;
       if (!drawn && missing === 0 && plate) {
         drawn = true; applyView();
@@ -1078,6 +1094,20 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
+    // A resumed Cast session can keep receiving frames while the browser
+    // no longer calls its scheduled draw. Only re-arm a court we still own.
+    // Preserve the load budget and never count packets as visible frames.
+    function recoverLoop(local) {
+      if (options.manualClock || !pickleballWanted || view !== "match" || !starting) return;
+      const last = Math.max(lastTick || 0, starting.at, starting.rearmed || 0);
+      if (local - last < START.loopTimeout) return;
+      starting.rearmed = local;
+      starting.last = null;
+      starting.previous = null;
+      starting.steady = 0;
+      stop();
+      start();
+    }
     function start() { if (running) return; running = true; lastTick = null; sizeCanvas(); if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
@@ -1184,6 +1214,7 @@
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {
+            recoverLoop(local);
             stats.frames += 1;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }

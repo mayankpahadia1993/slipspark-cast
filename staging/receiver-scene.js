@@ -2146,10 +2146,10 @@
     // the first look; until they are in (or if they won't load) the frame is
     // drawn in the whites, as every receiver did before.
     const dressed = new Map();
-    // The 12 compact cut poses use 429,712 bytes on the packed plan.
-    // Keep the guard and first drive resident alongside them.
     const MAX_DRESSED = 96;
-    const MAX_PACKED_DRESSED = MAX_DRESSED + 12;
+    // Packed Ultra plan: 120 contact crops plus the same eight spare
+    // places for guard and follow-through. Keep other TVs unchanged.
+    const MAX_PACKED_DRESSED = 128;
     const maskSheets = new Map();
     function maskSheet(id) {
       const known = maskSheets.get(id);
@@ -2927,9 +2927,16 @@
         add(914, 1000, drives);
         // A first-ball yorker was still tinting the bat at the field cut.
         add(300, 1000, ["digOut"]);
-        // A short ball on the iPhone opened with a cut. Prepare just
-        // its contact crops, without replaying another delivery.
-        if (openingPoses) add(300, 1000, ["cut"]);
+        if (openingPoses) {
+          // 27833 opened with a cut. On 27838 the swipe also said cut
+          // but the film was a square drive from tick 202, then a pull
+          // from 172. Their first unshared pose is at 180. The middle
+          // of the pull is already queued. No additional trial delivery.
+          add(300, 1000, ["cut"]);
+          add(180, 1000, ["squareDrive"]);
+          add(180, 329, ["pull"]);
+          add(914, 1000, ["pull"]);
+        }
         // A rematch shares the cache with the entire last innings. Retire
         // its other shot crops before filling the gaps so a stale pose
         // cannot evict an opening contact. Keep guard and inset artwork.
