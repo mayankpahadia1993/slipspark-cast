@@ -7,10 +7,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Nunito:wght@600;700;800;900&display=swap">
-  <link rel="stylesheet" href="receiver.css?v=162">
+  <link rel="stylesheet" href="receiver.css?v=167">
   <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 </head>
 <body>
+  <!-- Outside the scene and card so neither can expose a partial frame. -->
+  <section id="rally-loading" class="rally-loading" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <img class="brand-icon" src="rallycade-icon.png" alt="">
+    <span class="loading-brand">RALLYCADE</span>
+    <span class="loading-ring" aria-hidden="true"></span>
+    <strong id="loading-title"></strong>
+    <span id="loading-detail"></span>
+  </section>
   <main id="app" data-screen="ready" data-phase="ready" aria-live="polite">
     <section id="ready-screen" class="screen ready-screen">
       <div class="brand-mark" aria-label="RallyCade">
@@ -332,28 +340,28 @@
        over the stadium, its HUD and the pickleball court. Written by the module on each show; hidden otherwise. -->
   <section id="specials" class="specials" hidden aria-live="polite" aria-label="Specials in play"></section>
   <!-- ?v= keeps a Chromecast from mixing cached files of two receiver versions. -->
-  <script src="receiver-core.js?v=162"></script>
-  <script src="receiver-card-core.js?v=162"></script>
-  <script src="receiver-video.js?v=162"></script>
-  <script src="receiver-scene-core.js?v=162"></script>
-  <script src="receiver-dye.js?v=162"></script>
-  <script src="receiver-batting-guard.js?v=162"></script>
-  <script src="receiver-scene.js?v=162"></script>
-  <script src="receiver-welcome.js?v=162"></script>
-  <script src="receiver-celebration.js?v=162"></script>
-  <script src="receiver-music.js?v=162"></script>
-  <script src="receiver-split.js?v=162"></script>
-  <script src="receiver-tv-game.js?v=162"></script>
-  <script src="receiver-pickleball-core.js?v=162"></script>
-  <script src="receiver-pickleball.js?v=162"></script>
+  <script src="receiver-core.js?v=167"></script>
+  <script src="receiver-card-core.js?v=167"></script>
+  <script src="receiver-video.js?v=167"></script>
+  <script src="receiver-scene-core.js?v=167"></script>
+  <script src="receiver-dye.js?v=167"></script>
+  <script src="receiver-batting-guard.js?v=167"></script>
+  <script src="receiver-scene.js?v=167"></script>
+  <script src="receiver-welcome.js?v=167"></script>
+  <script src="receiver-celebration.js?v=167"></script>
+  <script src="receiver-music.js?v=167"></script>
+  <script src="receiver-split.js?v=167"></script>
+  <script src="receiver-tv-game.js?v=167"></script>
+  <script src="receiver-pickleball-core.js?v=167"></script>
+  <script src="receiver-pickleball.js?v=167"></script>
   <!-- Receiver 146: boxing (testers), on its own channel; its page is built when a phone first shows it. -->
-  <script src="receiver-boxing-core.js?v=162"></script>
-  <script src="receiver-boxing.js?v=162"></script>
+  <script src="receiver-boxing-core.js?v=167"></script>
+  <script src="receiver-boxing.js?v=167"></script>
   <!-- Receiver 157: Penalty Shootout (testers), on its own channel; built when a phone first shows it. -->
-  <script src="receiver-penalties-core.js?v=162"></script>
-  <script src="receiver-penalties.js?v=162"></script>
-  <script src="receiver-shared.js?v=162"></script>
-  <script src="receiver-specials.js?v=162"></script>
-  <script src="receiver.js?v=162"></script>
+  <script src="receiver-penalties-core.js?v=167"></script>
+  <script src="receiver-penalties.js?v=167"></script>
+  <script src="receiver-shared.js?v=167"></script>
+  <script src="receiver-specials.js?v=167"></script>
+  <script src="receiver.js?v=167"></script>
 </body>
 </html>

@@ -177,6 +177,45 @@ body[data-scene-weak="1"] .scene-hud *, body[data-scene-weak="1"] .scene-hud { a
 .hud-challenge.tone-ahead #hud-challenge-text, .hud-challenge.tone-passed #hud-challenge-text, .hud-challenge.tone-chased #hud-challenge-text { color: var(--good); }
 .hud-challenge.tone-behind #hud-challenge-text { color: var(--wicket); }
 .hud-challenge.tone-target #hud-challenge-text { color: var(--gold); }
+/* Full-viewport cover shared by every sport. Only the ring rotates.
+   An opaque sibling keeps the game drawing at its normal dimensions. */
+.rally-loading {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 24;
+  /* A fully occluded canvas can defer its raster work until the first
+     visible delivery on the Ultra. Keep it in the composited picture. */
+  opacity: .9999; transform: translateZ(0);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 5vmin; text-align: center; color: #fcf5de;
+  background: #102c26 radial-gradient(circle at 50% 44%, #194438, #0b231f 78vmin);
+  font-family: Nunito, system-ui, sans-serif;
+}
+/* On a Cast run-up the first moving picture can arrive with dismissal.
+   Keep the two cover layers laid out for this scene. Hide them together
+   without rebuilding the stage or leaving a running spinner underneath. */
+.rally-loading, .rally-loading ~ .scene::after { will-change: transform; contain: layout paint; }
+body[data-scene="on"] .rally-loading[aria-hidden="true"][hidden] { display: flex !important; pointer-events: none; }
+.rally-loading[hidden] .loading-ring { animation-play-state: paused; }
+/* Some TVs round the overlay alpha down to 254. The backing tint keeps
+   letterbox bars opaque without occluding the canvas during warm-up. */
+.rally-loading ~ .scene::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: rgba(11,35,31,.98); transform: translateZ(0); pointer-events: none;
+}
+body[data-scene="on"] .rally-loading[aria-hidden="true"][hidden], .rally-loading[hidden] ~ .scene::after {
+  transform: translate3d(-105vw, 0, 0);
+}
+.rally-loading .brand-icon { width: 17vmin; height: 17vmin; margin-bottom: 2vmin; }
+.loading-brand { color: #ffc252; font-size: 2.7vmin; font-weight: 900; letter-spacing: .21em; padding-left: .21em; }
+.loading-ring {
+  width: 8vmin; height: 8vmin; margin: 5vmin 0 4vmin;
+  border: .85vmin solid rgba(255,194,82,.26); border-top-color: #ffc252;
+  border-right-color: #ffc252; border-radius: 50%; animation: rally-loading .9s linear infinite;
+}
+#loading-title { font-size: 5.6vmin; line-height: 1.2; font-weight: 900; }
+#loading-detail { margin-top: 1.5vmin; font-size: 3.25vmin; font-weight: 600; color: rgba(252,245,222,.8); }
+@keyframes rally-loading { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .loading-ring { animation: none; } }
+
 .hud-status { max-width: 730px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 31px; border-radius: 27px; background: rgba(var(--ink), .9); text-align: center; transition: opacity .2s ease; }
 .hud-status strong { font-size: 31px; font-weight: 900; line-height: 1.15; }
 .hud-status span { font-size: 20px; font-weight: 600; white-space: pre-line; }

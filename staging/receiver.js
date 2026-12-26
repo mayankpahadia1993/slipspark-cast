@@ -44,6 +44,24 @@
   }
   window.RallycadeHold = renderHold;
 
+  // Games supply the words and decide when to dismiss. No assets, game
+  // state, timers or progress estimates belong to the cover itself.
+  window.RallycadeLoading = (title, detail) => {
+    const cover = element("rally-loading");
+    if (!cover) return;
+    if (title) {
+      const heading = element("loading-title"), line = element("loading-detail");
+      if (heading.textContent !== title) heading.textContent = title;
+      if (line.textContent !== (detail || "")) line.textContent = detail || "";
+      line.hidden = !detail;
+    }
+    if (cover.hidden !== !title) {
+      cover.hidden = !title;
+      // The Cast opener can retain its layout just outside the viewport.
+      cover.setAttribute("aria-hidden", title ? "false" : "true");
+    }
+  };
+
   // Build 153: a chase's target is a surprise until the crease, and even
   // there it lands a beat after the line ("… · ? TO WIN" → "… · 24 TO WIN"),
   // as on the phone (TargetRevealText).
@@ -312,6 +330,8 @@
   });
   // A phone has said hello on the scene channel this cast.
   let stadiumPhone = false;
+  let steadyPhone = false;
+  let waitingForScene = false;
   // Receiver 70: the stadium on and drawn over the phone's picture (receiver-scene.js onCover); false again
   // when it goes off or a phone says hello, so the next innings' picture is held until it draws.
   let stadiumDrawn = false;
@@ -325,6 +345,19 @@
     const scene = window.__rallycadeScene;
     if (!lastState) return;
     const play = PLAY_SCREENS.has(lastState.screen);
+    // The game state can beat the opening scene to the TV. Keep the
+    // setup photo and the score out of this gap. The scene takes over
+    // synchronously on scene-on. Older phones still play on the handset.
+    const opening = steadyPhone && !sceneLost && !stadiumThisPlay && play &&
+      document.body.dataset.scene !== "on" && lastState.cricket &&
+      lastState.cricket.phase === "ready" && !lastState.cricket.ballsFaced;
+    if (opening && !waitingForScene) {
+      waitingForScene = true;
+      window.RallycadeLoading("Getting the TV ready", "Allow up to a minute. Play starts automatically.");
+    } else if (waitingForScene && !opening) {
+      waitingForScene = false;
+      window.RallycadeLoading();
+    }
     const held = !!scene && play && stadiumThisPlay && scene.holdLast(sceneLost ? "Reconnecting…" : "Loading the stadium…");
     if (!held && scene && scene.holding) scene.holdLast(null);
     if (play) renderHolding(lastState, sceneLost);
@@ -614,6 +647,7 @@
         if (event.data && event.data.t === "claim") return;
         if (event.data && event.data.t === "hello") {
           stadiumPhone = true;
+          steadyPhone = event.data.steady === 1;
           window.clearTimeout(sceneGone);
         }
         // Receiver 83: the stadium on, or its frames, is cricket selected.
@@ -621,6 +655,10 @@
         if (kind === "specials") { if (specials) specials.handle(event.data); return; }
         if (kind === "scene" && event.data.on !== 1 && specials) specials.clear();
         if ((kind === "scene" && event.data.on === 1) || kind === "f" || kind === "fs" || kind === "b") selectGame("cricket");
+        if (kind === "scene" && waitingForScene) {
+          waitingForScene = false;
+          if (!event.data.firstBall || !event.data.on) window.RallycadeLoading();
+        }
         try { scene.handle(event.data); } catch (error) { scene.report("handle", error); }
         if (event.data && event.data.t === "scene") {
           if (event.data.on === 1) { sceneLost = false; if (lastState && PLAY_SCREENS.has(lastState.screen)) stadiumThisPlay = true; }

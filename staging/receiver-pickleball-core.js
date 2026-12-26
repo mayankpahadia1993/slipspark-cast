@@ -693,13 +693,26 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
-    for (const finish of ["Pearl", "Prism"]) {
+    for (const finish of ["Pearl", "Prism", "Riptide", "Kestrel"]) {
       if (text.length > finish.length && text.endsWith(finish)) return text.slice(0, -finish.length);
     }
     if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
     if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
     if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
     return text.length > PADDLE_SUFFIX.length && text.endsWith(PADDLE_SUFFIX) ? text.slice(0, -PADDLE_SUFFIX.length) : text;
+  }
+
+  // Resolve only approved near sheets and suffixes. A mixed outfit needs at
+  // most two transparent layers over one existing sheet, also on a weak TV.
+  function printSheet(name) {
+    const match = /^(Pickleball(?:Forehand|Backhand|Dink|Overhead|Volley|Serve|Shuffle)(?:Female)?)(Coral|KestrelKit|RiptideKit)?(Foam|Sunset|Riptide|Kestrel|UV|Prism|Pearl|Creator)?$/.exec(name);
+    if (!match) return null;
+    const [, asset, outfit, finish] = match, layers = [];
+    if (outfit) layers.push(asset + "-" + outfit.replace("Kit", "").toLowerCase() + "-kit");
+    const paddle = ["Foam", "Sunset", "Riptide", "Kestrel"].includes(finish);
+    if (paddle) layers.push(asset + "-" + finish.toLowerCase());
+    const base = asset + (outfit === "Coral" ? "Coral" : "") + (paddle ? "" : finish || "");
+    return layers.length ? { asset, base, layers } : null;
   }
 
   // The pictures a look needs (manifest.json `sheets`, each with its `look`).
@@ -709,11 +722,17 @@
   function sheetsFor(manifest, look, named) {
     const sheets = (manifest && manifest.sheets) || {};
     const want = new Set(Object.keys(sheets).filter((name) => sheets[name].look === (look === "woman" ? "woman" : "man") && !sheets[name].kit && !sheets[name].paddle));
-    const asked = Array.isArray(named) ? named.filter((name) => typeof name === "string" && sheets[name]) : [];
+    const asked = Array.isArray(named) ? named.filter((name) => {
+      if (typeof name !== "string") return false;
+      const print = printSheet(name);
+      return sheets[name] || (print && sheets[print.base]);
+    }) : [];
     for (const name of asked) want.add(name);
     for (const name of asked) {
       const plain = plainSheet(name);
-      if (sheets[name].paddle && plain !== name && !asked.includes(plain)) want.delete(plain);
+      const print = printSheet(name);
+      if (print && !sheets[name] && !asked.includes(print.asset)) want.delete(print.asset);
+      if (plain !== name && !asked.includes(plain)) want.delete(plain);
     }
     return [...want].sort();
   }
@@ -755,6 +774,6 @@
   return {
     STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet, printSheet
   };
 });

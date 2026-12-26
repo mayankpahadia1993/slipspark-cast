@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 162;
+  const RECEIVER_VERSION = 167;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -360,20 +360,44 @@
       pinned.length = 0;
       pinnedBytes = 0;
     }
+    // Composite once during preload. Serialise the temporary full-size masks
+    // so a small receiver never has to decode the entire outfit at once.
+    let printing = Promise.resolve();
+    function dress(image, print) {
+      if (!image || !print) return image;
+      const work = printing.then(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const c = canvas.getContext("2d");
+        c.drawImage(image, 0, 0);
+        c.globalCompositeOperation = "source-atop";
+        for (const layer of print.layers) {
+          const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
+          if (ink) c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+        }
+        return canvas;
+      }).catch(() => image);
+      printing = work.then(() => {});
+      return work;
+    }
     function loadSheet(name) {
       if (pictures.has(name)) return pictures.get(name).wait;
-      const spec = manifest && manifest.sheets && manifest.sheets[name];
+      const print = core.printSheet(name);
+      const source = print ? print.base : name;
+      const spec = manifest && manifest.sheets && manifest.sheets[source];
       // Receiver 106: a weak dongle's copy from small/ (the weak plan), the full one if that never comes.
       // Receiver 112: and the far player's (`farSmall`: since receiver 133 a Chromecast dongle's, core.farSmall).
       const file = core.sheetFile(spec, weak || (farSmall && core.farSheet(name)));
       const entry = { name, image: null, scale: file ? file.scale : 1, wait: null, warmed: 0 };
       // A sheet that did not come is asked for once more (Nov 14 2026, the Ultra just after a deploy: "loaded, missing 1";
       // a frame that draws a sheet the TV lacks is never shown).
-      const url = base + (file ? file.folder : "") + name + ".webp?v=" + RECEIVER_VERSION;
-      const full = base + name + ".webp?v=" + RECEIVER_VERSION;
+      const url = base + (file ? file.folder : "") + source + ".webp?v=" + RECEIVER_VERSION;
+      const full = base + source + ".webp?v=" + RECEIVER_VERSION;
       entry.wait = spec ? loadImage(url).then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
         .then((image) => (image || !file.folder ? image : loadImage(full).then((fallback) => { if (fallback) entry.scale = spec.scale; return fallback; })))
-        .then((image) => { entry.image = image; if (image && !core.farSheet(name)) pin(entry, image.src); return image; }) : Promise.resolve(null);
+        .then((image) => dress(image, print))
+        .then((image) => { entry.image = image; if (image && !print && !core.farSheet(name)) pin(entry, image.src); return image; }) : Promise.resolve(null);
       pictures.set(name, entry);
       return entry.wait;
     }
@@ -1111,7 +1135,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 3, response: 1 };
+              paddle: 1, locker: 4, response: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
