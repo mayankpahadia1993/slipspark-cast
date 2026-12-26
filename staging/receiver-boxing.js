@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 167;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 171;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -826,19 +826,28 @@
       if (!drawn) {
         // Never held longer than the cap: what there is shows (a person still missing keeps the card a moment more).
         if (since >= START.cap && lastKey) { drawn = true; applyView(); }
-        else return;
+        else {
+          if (since >= START.cap) cover(false);
+          return;
+        }
       }
       if (s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
       if (drew) { if (s.last !== null) s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0; s.last = t; }
       if (s.steady >= START.steadyFrames || since - s.shown >= START.steadyCap || since >= START.cap) {
         starting = null;
+        cover(false);
         send({ t: "go", ms: Math.round(since), why: s.steady >= START.steadyFrames ? "steady" : "cap", shown: Math.round(s.shown), held: heldNow().mb });
       }
     }
     function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; cold = 0; layers = 0; }
 
+    function cover(waiting) {
+      if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("boxing", waiting);
+    }
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
+      if (next !== "match") cover(false);
+      else if (view !== "match" && !options.manualClock && message.wait !== 0) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
       if (message.mode === "fight" || message.mode === "shadow") mode = message.mode;
@@ -967,6 +976,7 @@
 
     // The phone left: the last frame stays a while with a chip, then the overlay goes (as the other games').
     function senderLeft(graceMs) {
+      cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }
       return setTimeout(() => { view = "off"; applyView(); }, graceMs || 20000);
@@ -985,7 +995,7 @@
       settled: () => loading.count === 0 && fetching.size === 0 && decoding.size === 0 && [...images.values()].every((image) => image.complete),
       stats: () => maybeReport(true), held: heldNow, releaseGame,
       get cold() { return cold; },
-      release() { stop(); letGo(); pending = null; }
+      release() { cover(false); stop(); letGo(); pending = null; }
     };
   }
 

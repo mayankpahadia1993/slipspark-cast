@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 167;
+  const RECEIVER_VERSION = 171;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -548,9 +548,11 @@
     let loading = 0, holdOn = !options.manualClock, starting = null, matchAt = null, statsEvery = 2000;
     // Receiver 109: when the match's own frames began to show (warm reports count from here), null while none do.
     let shownAt = null;
-    function beginStart() {
+    function beginStart(wait) {
       matchAt = now();
-      starting = holdOn ? { at: matchAt, phase: "load", flush: 0, load: 0, shown: 0, steady: 0, last: null } : null;
+      // A new phone keeps feeding the ready court until go. A slow draw on
+      // the Ultra can itself exceed the entire old 3.5 s picture budget.
+      starting = holdOn ? { at: matchAt, wait, phase: "load", flush: 0, load: 0, shown: 0, steady: 0, last: null } : null;
       shownAt = starting ? null : matchAt;
     }
     function firstFrameOps() {
@@ -568,7 +570,7 @@
         // Receiver 106: the weak plan draws the photographs' bitmaps, so it waits for those too.
         const waitsTall = tall && (!tallSettled || (weak && !canvasTallSettled));
         const waitsPlate = weak && !canvasPlateSettled;
-        if (since < START.cap && (loading > 0 || waitsTall || waitsPlate || (!ops && since < START.firstFrame))) return false;
+        if (since < (s.wait ? 12000 : START.cap) && (loading > 0 || waitsTall || waitsPlate || (!ops && since < START.firstFrame))) return false;
         s.phase = "warm"; s.load = since;
         // What the first frame draws, always (the TV may have let its copies go since the setup warmed them), then the
         // sheets the setup's warm-up had not reached.
@@ -579,7 +581,7 @@
         placeFirst(ops);
       }
       if (s.phase === "warm") {
-        if (since < START.cap) {
+        if (since < (s.wait ? 15000 : START.cap)) {
           // At most `START.warm` of it: the strokes later in the order are decoded as they are first played, as before.
           if (warmQueue.length && since - s.load < START.warm) { warmSome(t); return false; }
           warmQueue = [];
@@ -597,10 +599,16 @@
         return true;
       }
       // Steady: the frames just drawn followed each other closely.
-      if (s.last !== null) s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0;
+      // An idle animation loop (or drawing a frozen, seconds-old packet)
+      // cannot release a serve. Observe the last completed draw. Older
+      // senders retain the original short go deadline.
+      const current = !s.wait || (drawn && stats.stale <= 350 && stats.lastDraw === s.last);
+      if (s.last !== null) s.steady = current && t - s.last <= START.steadyGap ? s.steady + 1 : 0;
       s.last = t;
-      if (s.steady >= START.steadyFrames || since - s.shown >= START.steadyCap || since >= START.cap) {
+      const expired = s.wait ? since >= 20000 : since - s.shown >= START.steadyCap || since >= START.cap;
+      if (s.steady >= START.steadyFrames || expired) {
         starting = null;
+        cover(false);
         send({ t: "go", ms: Math.round(since), why: s.steady >= START.steadyFrames ? "steady" : "cap", load: Math.round(s.load), shown: Math.round(s.shown), warmed: stats.warmed || 0 });
       }
       return true;
@@ -1015,8 +1023,13 @@
       showStill();
     }
 
+    function cover(waiting) {
+      if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("pickleball", waiting);
+    }
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
+      if (next !== "match") cover(false);
+      else if (view !== "match" && !options.manualClock && message.wait !== 0 && holdOn) cover(true);
       if (message.ready) readyWords = message.ready;
       // Receiver 129: each setup chooses the plan its match draws in (Side by Side on a Chromecast dongle: the weak one).
       if (next === "ready" && view !== "match") setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, !!(message.ready && message.ready.split === 1)));
@@ -1033,7 +1046,7 @@
       // dongle, whose opaque canvas keeps the court's photograph.
       if (next === "off" && view !== "off" && !weak && canvas.width) { canvas.width = 0; canvas.height = 0; canvasPx = 0; lastDrawn = null; }
       view = next;
-      if (began) beginStart(); else if (view !== "match") { starting = null; shownAt = null; }
+      if (began) beginStart(message.wait === 1); else if (view !== "match") { starting = null; shownAt = null; }
       if (view !== "off") { loadPlate(); }
       // Each setup warms the pictures again: a Chromecast lets decoded pictures go (receiver 79).
       if (view === "ready") warm();
@@ -1182,9 +1195,10 @@
 
     // The phone left: the last frame stays a while with a chip, then the overlay goes (as the stadium does).
     function senderLeft(graceMs) {
+      cover(false);
       if (view === "off") return;
       if (chip) { chip.hidden = false; chip.textContent = "Reconnecting…"; }
-      return setTimeout(() => { view = "off"; applyView(); }, graceMs || 20000);
+      return setTimeout(() => setView({ v: "off" }), graceMs || 20000);
     }
 
     window.addEventListener("resize", () => { if (running) sizeCanvas(); });
@@ -1200,7 +1214,7 @@
       // Tests: the next draw is whole (receiver 106's weak plan otherwise paints only where things moved).
       drawWhole() { weakKey = ""; lastDrawn = null; },
       stats: () => maybeReport(true), sizeCanvas, picture, loaded: () => lookLoadedAt !== null,
-      release() { stop(); pictures.clear(); unpin(); released = true; },
+      release() { cover(false); stop(); pictures.clear(); unpin(); released = true; },
       // Receiver 117: what the game holds, and letting it all go when the player leaves pickleball.
       held, releaseGame,
       get bitmapBytes() { return bitmapBytes; },

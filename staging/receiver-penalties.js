@@ -397,14 +397,20 @@
       const steady = s.steady >= START.steadyFrames;
       if (!s.told && (steady || since >= START.cap || (s.shown !== null && since - s.shown >= START.steadyCap))) {
         s.told = true;
+        cover(false);
         send({ t: "go", ms: Math.round(since), why: steady ? "steady" : "cap", shown: s.shown === null ? null : Math.round(s.shown) });
       }
       if (s.told && drawn) starting = null;
     }
     function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
 
+    function cover(waiting) {
+      if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("penalties", waiting);
+    }
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
+      if (next !== "match") cover(false);
+      else if (view !== "match" && !options.manualClock && message.wait !== 0) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
       if (message.match) { words = core.matchWords(message.match); hudKey = ""; }
@@ -515,6 +521,7 @@
 
     // The phone left: the last frame stays a while with a chip, then the overlay goes (as the other games').
     function senderLeft(graceMs) {
+      cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }
       return setTimeout(() => { setView({ v: "off" }); if (parts.chip) parts.chip.hidden = true; }, graceMs || 20000);
@@ -528,7 +535,7 @@
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
       loaded: () => loadedAt !== null, get failed() { return failed; },
       stats: () => maybeReport(true), held: () => ({ files: held.size, mb: heldMB(), plan: plan ? plan.name : null, releases }),
-      release() { stop(); letGo(); asked = false; }
+      release() { cover(false); stop(); letGo(); asked = false; }
     };
   }
 

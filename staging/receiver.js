@@ -46,7 +46,11 @@
 
   // Games supply the words and decide when to dismiss. No assets, game
   // state, timers or progress estimates belong to the cover itself.
-  window.RallycadeLoading = (title, detail) => {
+  // A late go or disconnect from the previous sport must not dismiss the new one.
+  let loadingOwner = null;
+  window.RallycadeLoading = (title, detail, owner = "cricket") => {
+    if (!title && loadingOwner !== owner) return;
+    loadingOwner = title ? owner : null;
     const cover = element("rally-loading");
     if (!cover) return;
     if (title) {
@@ -60,6 +64,10 @@
       // The Cast opener can retain its layout just outside the viewport.
       cover.setAttribute("aria-hidden", title ? "false" : "true");
     }
+  };
+
+  window.RallycadeLoading.wait = (owner, waiting) => {
+    window.RallycadeLoading(waiting ? "Getting the TV ready" : "", "Allow up to a minute. Play starts automatically.", owner);
   };
 
   // Build 153: a chase's target is a surprise until the crease, and even
@@ -353,7 +361,7 @@
       lastState.cricket.phase === "ready" && !lastState.cricket.ballsFaced;
     if (opening && !waitingForScene) {
       waitingForScene = true;
-      window.RallycadeLoading("Getting the TV ready", "Allow up to a minute. Play starts automatically.");
+      window.RallycadeLoading.wait("cricket", true);
     } else if (waitingForScene && !opening) {
       waitingForScene = false;
       window.RallycadeLoading();
@@ -391,8 +399,8 @@
   }
 
   const query = new URLSearchParams(window.location.search);
-  // A recording of the shootout (?penalties=…) is looked at without a phone, as a preview is.
-  const preview = query.get("preview") || (query.get("penalties") ? "ready" : null);
+  // A recording of the shootout or of badminton (?penalties=…, ?badminton=…) is looked at without a phone, as a preview is.
+  const preview = query.get("preview") || (query.get("penalties") || query.get("badminton") ? "ready" : null);
   // Receiver 83 (Nov 10 2026, the owner: "If cricket is selected, we should only download cricket. If pickleball is
   // selected, we should only download pickleball."): on a TV (the Cast framework; not a preview or a recording, unless
   // `games=1` for a bench or a test) each game's pictures load once the phone starts or asks for that game, and the
@@ -405,7 +413,9 @@
   let game = null;
   function selectGame(next) {
     if (next === game) return;
+    if (loadingOwner && loadingOwner !== next) window.RallycadeLoading.wait(loadingOwner, false);
     if (window.__rallycadePenalties) window.__rallycadePenalties.selectGame(next);
+    if (window.__rallycadeBadminton) window.__rallycadeBadminton.selectGame(next);
     game = next;
     if (next) app.dataset.game = next; else delete app.dataset.game;
     // Receiver 146: boxing chosen is, to the stadium, what pickleball chosen is: another game has the TV, and the stadium
@@ -514,6 +524,9 @@
   // of it is built or fetched until a phone starts or asks for the shootout. ?penalties=<recording.json> plays a phone's
   // recorded messages (scripts/penalties/oracle.sh wire), with &film=1 moment by moment by window.__penaltiesFilm(ms).
   const penalties = window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
+  // Badminton (testers), the same way (receiver-badminton.js on receiver-game.js; scripts/badminton/oracle.sh wire,
+  // window.__badmintonFilm(ms)). The offline TV apps draw badminton themselves and have no such module.
+  const badminton = window.RallycadeBadminton && window.RallycadeBadminton.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
 
   // Receiver 74: pickleball (beta) on its own channel (receiver-pickleball.js).
   const pickleballModule = window.RallycadePickleball;
@@ -762,6 +775,7 @@
     options.disableIdleTimeout = true;
     options.skipPlayersLoad = true;
     if (penalties) penalties.cast(context, options, window.cast.framework.system);
+    if (badminton) badminton.cast(context, options, window.cast.framework.system);
     options.statusText = "RallyCade is ready";
     context.setApplicationState("RallyCade is ready");
     context.start(options);

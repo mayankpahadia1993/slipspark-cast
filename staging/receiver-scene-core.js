@@ -325,23 +325,41 @@
       for (let run = strip.starts[row * 2]; run < last; run += 1) {
         const x = strip.runs[run] >>> 16, length = strip.runs[run] & 0xffff;
         if (x >= right) break;
-        for (let px = Math.max(x, cut.x), end = Math.min(x + length, right); px < end; px += 1) out[shift + px] = strip.data[at + px - x];
+        const start = Math.max(x, cut.x), end = Math.min(x + length, right);
+        if (strip.palette) {
+          for (let px = start; px < end; px++) out[shift + px] = strip.palette[strip.data[at + px - x]];
+        } else {
+          for (let px = start; px < end; px++) out[shift + px] = strip.data[at + px - x];
+        }
         at += length;
       }
     }
     return target;
   }
   // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
-  // words (PACKED_MASKS, width, height, then each mask's runs and pixels), then the clothes' `starts`, `runs` and `data`
-  // and the equipment's. Both read in place. Throws if it isn't one.
-  const PACKED_MASKS = 0x314d4352;
+  // words (PACKED_MASKS, width, height, then each mask's runs and pixels). RCM2 stores each mask as starts, runs,
+  // 256 RGBA colours and one byte per pixel. Only the current pose is expanded. RCM1 keeps its direct RGBA view.
+  const PACKED_MASKS = 0x324d4352;
   function readPackedMasks(buffer) {
+    if (buffer.byteLength < 28) throw new Error("Not packed masks");
     const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
     const starts = (height + 1) * 2;
-    if (magic !== PACKED_MASKS || buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + counts[1] + counts[2] + counts[3])) throw new Error("Not packed masks");
+    const indexed = magic === PACKED_MASKS;
+    const pixelWords = (length) => indexed ? 256 + Math.ceil(length / 4) : length;
+    if ((!indexed && magic !== 0x314d4352) || !width || !height ||
+        buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + pixelWords(counts[1]) + counts[2] + pixelWords(counts[3])))
+      throw new Error("Not packed masks");
     let at = 28;
     const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
-    const mask = (runs, pixels) => ({ width, height, rows: height, strips: [{ starts: words(starts), runs: words(runs), data: words(pixels) }] });
+    const mask = (runs, pixels) => {
+      const strip = { starts: words(starts), runs: words(runs) };
+      if (indexed) {
+        strip.palette = words(256);
+        strip.data = new Uint8Array(buffer, at, pixels);
+        at += Math.ceil(pixels / 4) * 4;
+      } else strip.data = words(pixels);
+      return { width, height, rows: height, strips: [strip] };
+    };
     return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
   }
 

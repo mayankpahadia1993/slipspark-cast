@@ -607,8 +607,8 @@
     function mayLoad(key) { return cricketWanted || (selectedGame === null && onThisTV(key)); }
     function selectGame(game) {
       const before = selectedGame;
-      // Penalty Shootout chosen is, to the stadium, what pickleball chosen is: another game has the TV.
-      if (game === "penalties") game = "pickleball";
+      // Penalty Shootout or Badminton chosen is, to the stadium, what pickleball chosen is: another game has the TV.
+      if (game === "penalties" || game === "badminton") game = "pickleball";
       selectedGame = game === "cricket" || game === "pickleball" ? game : null;
       // Receiver 117: pickleball chosen, the stadium lets go of what it holds; pickleball left, it loads it all again and
       // is warmed as a fresh cast's stadium is (`setAsideForGame`, `bringBackForGame`).
@@ -1020,7 +1020,7 @@
         .then((data) => {
           if (!data || !Array.isArray(data.frames) || !data.frames.length) return;
           rehearsal.data = data;
-          if (opening && senderUsesFilm && !options.noRehearsal) trial = makeTrial();
+          if (opening) trial = makeTrial();
           // A hello that came first.
           if (rehearsal.asked && !on) wantRehearsal(rehearsal.askedAt);
         }).catch(() => {});
@@ -1137,6 +1137,8 @@
     function endRehearsal() {
       rehearsal.wanted = false;
       rehearsal.timeline = null;
+      rehearsal.live = null;
+      if (shadeCache && shadeCache.c === rehearsal.ctx) shadeCache = null;
       if (rehearsal.canvas) { try { rehearsal.canvas.width = 0; rehearsal.canvas.height = 0; } catch (error) { /* gone */ } }
       rehearsal.canvas = null;
       rehearsal.ctx = null;
@@ -1210,12 +1212,25 @@
     // All drives share the run-up and pan. Only retry the contact and cut
     // after a hitch. A slow TV must not loop until the missing-asset timeout.
     const OPENING_TRIAL_MS = 45000;
+    // Limit the extra work on a slow receiver. Each retry is just the
+    // contact and first moving field frames, never another delivery.
+    const FIELD_RETRY_MS = 4500;
+    const MAX_FIELD_RETRIES = 6;
+    const cutsToField = () => !!(plan.light || plan.weak);
     const pickupTicks = [0, 30, 90, 150, 210, 270, 300, 329, 357];
     const contactTicks = [371, 414, 457, 500, 560, 620, 680, 786];
     const followTicks = [1000, 1000, 1000, 1000, 1000, 1307, 1414, 1529, 1633, 1742, 1834, 1910, 1965];
     let trial = null;
     function makeTrial() {
-      const frames = rehearsal.data.frames;
+      // A fast scene can arrive while the ready reply still waits on the
+      // cache. Only answerHello installs the selected ground and outfield.
+      // Building samples earlier would also request the legacy 1672px photo.
+      if (!opening || pendingHello || !senderUsesFilm || !rehearsal.data || options.noRehearsal) return null;
+      // The recorded transition contains both camera views in one
+      // translucent frame. A dongle requests a direct cut from new phones.
+      // Rehearse the same switch with the first fully opaque field.
+      const frames = cutsToField() ? rehearsal.data.frames.filter(f => !f.o.some(op =>
+        op[0] === "i" && op[1] < 1000 && /^field-outfield-/.test(op[3]))) : rehearsal.data.frames;
       const cut = frames.findIndex(f => f.o.some(op => op[0] === "i" && /^field-outfield-/.test(op[3])));
       if (cut < pickupTicks.length + contactTicks.length || frames.length < cut + followTicks.length) return null;
       const samples = [];
@@ -1247,13 +1262,20 @@
     function trialStep() {
       if (!trial || trial.done || !wholeSent || !filmReady || !loadingTitle || awaitingOpeningStatus ||
           !startPicturesIn() || (matchWear && packsFilm() && !contactsReady(filmReady, matchWear))) return null;
+      // During a walk-out the phone deliberately sends an empty batter
+      // until steady. Rehearse at the recorded guard transform with the
+      // announced kit. Never insert that stand-in in the live timeline.
       const cue = live.current && live.current.o.find(o => o[0] === "A");
-      if (!cue) return null;
+      const guardTransform = cue ? cue[4] : [4464000, 0, 0, 4464000, 5662, 2520];
+      const wear = matchWear && matchWear.wire;
+      const look = cue ? cue[6] : wear && wear[0];
+      const gear = cue ? cue[7] : wear && wear[1];
+      const style = cue ? cue[9] : wear && wear[2];
       const n = trial.end;
       const index = trial.step;
       // A yorker forces a dig-out even when the player drove straight.
       const shot = trial.passes ? "digOut" : "straightDrive";
-      const batter = (name, tick, transform) => ["A", 1000, name, tick, transform, 0, cue[6], cue[7], 0, cue[9]];
+      const batter = (name, tick, matrix) => ["A", 1000, name, tick, matrix, 0, look, gear, 0, style];
       // Exercise the receiver's own frame sharing, matching and blending
       // without touching the sender's epoch, reference frames or HUD.
       const first = !trial.timeline;
@@ -1273,8 +1295,8 @@
       }
       const frame = trial.timeline.at(trial.samples[index].s + 10).frame;
       const hit = index - trial.cut + contactTicks.length;
-      const pose = hit < 0 ? batter("onDrive", pickupTicks[hit + pickupTicks.length] || 0, cue[4])
-        : batter(shot, contactTicks[hit] || 1000, cue[4]);
+      const pose = hit < 0 ? batter("onDrive", pickupTicks[hit + pickupTicks.length] || 0, guardTransform)
+        : batter(shot, contactTicks[hit] || 1000, guardTransform);
       return { frame, batter: { o: [pose], fl: [], cl: [] } };
     }
 
@@ -1287,7 +1309,12 @@
       if (++trial.step < trial.end) return;
       trial.passes++;
       const fps = (trial.step - from - 1) * 1000 / (local - trial.start);
-      trial.done = trial.passes === 2 || (trial.max <= 100 && fps >= 24);
+      // A smooth guard cannot qualify a failed cut. On the Living Room
+      // Ultra even the first retry paused for 191 ms on a rematch.
+      if (trial.passes === 1) trial.retryUntil = Math.min(local + FIELD_RETRY_MS, onAt + OPENING_TRIAL_MS);
+      const smooth = trial.max <= 100 && fps >= 24;
+      trial.fallback = !smooth && (trial.passes > MAX_FIELD_RETRIES || local >= trial.retryUntil);
+      trial.done = smooth || trial.fallback;
       trial.gap = Number.isFinite(trial.max) ? Math.round(trial.max) : undefined;
       trial.rate = Math.round(fps);
       // Retry through the first moving field frames. The later running
@@ -1304,8 +1331,9 @@
     let awaitingOpeningStatus = false;
     function preparingOpening(local) {
       if (!opening) return false;
-      if (trial && !trial.done && local - onAt < OPENING_TRIAL_MS) return true;
+      if ((pendingHello || (trial && !trial.done)) && local - onAt < OPENING_TRIAL_MS) return true;
       if (trial && !trial.done) {
+        trial.fallback = true;
         trial.timeline = null;
         pickupTick = compactPose = null;
       }
@@ -1317,6 +1345,12 @@
         if (senderUsesFilm && (!filmReady || (matchWear && packsFilm() &&
             (!filmReady.pixels || !shotKitReady() || !contactsReady(filmReady, matchWear))))) return true;
       }
+      // Keep the result and handoff, but let the run-up and upload surfaces
+      // go before the steady window. A rematch rebuilds samples for its own
+      // ground. Never discard a queued picture or a prepared live pose.
+      if (trial) trial.samples = null;
+      if (!lateWarm.length) dropLateWarm();
+      dropWarmCanvas();
       opening = false;
       // Never count the frames spent preparing as proof of steady play.
       steadyWatch.start(local);
@@ -1972,7 +2006,7 @@
     // to put on the GPU (WARM_MODE), the thread free for a frame after every `PACK_TURN_MS` (four in play). Only the pixels
     // the batter covers are kept (core.packRows, a third of the bytes), and a photograph's bitmap is let go once a coloured
     // kit has them. A swing before that reads its own pose from the bitmap. The same bytes reach the same recipe.
-    const PACKED_FILE = "batting-guard/ready-masks.bin?v=163";
+    const PACKED_FILE = "batting-guard/ready-masks.bin?v=169";
     const PACK_PIXELS = 65535, PACK_TURN_MS = 12, PACK_REST_MS = 16;
     const packsFilm = () => canBitmap && !options.cropLargeSheets && !!(plan.light || plan.weak);
     let packing = Promise.resolve();
@@ -2112,7 +2146,10 @@
     // the first look; until they are in (or if they won't load) the frame is
     // drawn in the whites, as every receiver did before.
     const dressed = new Map();
+    // The 12 compact cut poses use 429,712 bytes on the packed plan.
+    // Keep the guard and first drive resident alongside them.
     const MAX_DRESSED = 96;
+    const MAX_PACKED_DRESSED = MAX_DRESSED + 12;
     const maskSheets = new Map();
     function maskSheet(id) {
       const known = maskSheets.get(id);
@@ -2238,7 +2275,7 @@
 
     function rememberDressed(id, made) {
       dressed.set(id, made);
-      while (dressed.size > MAX_DRESSED) {
+      while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED : MAX_DRESSED)) {
         const oldest = dressed.keys().next().value;
         const gone = dressed.get(oldest);
         dressed.delete(oldest);
@@ -2443,6 +2480,7 @@
       if (tune.opaque) tune.photo = "canvas";
       document.body.dataset.sceneShade = tune.shade;
       document.body.dataset.sceneWeak = plan && plan.weak ? "1" : "0";
+      document.body.dataset.sceneDongle = plan && (plan.light || plan.weak) ? "1" : "0";
       setOpaque(!!tune.opaque);
       if (tune.photo === "canvas") hideBackdrops(null);
       timeline.blendsMatches = !!tune.match;
@@ -2737,7 +2775,7 @@
         [guardPage, filmReady].forEach(discardWear);
         if (filmReady) filmReady.preparedWear = null;
       }
-      matchWear = look || gear ? { id, look, gear, style } : null;
+      matchWear = look || gear ? { id, look, gear, style, wire: [rgb, equipment, style] } : null;
     }
 
     // The TV holds a single selected sheet and the small opening strip.
@@ -2883,12 +2921,15 @@
       add(370, 560);
       if (opening) {
         add(561, 786);
-        // Leave room in the 96-pose cache for the guard and follow-through.
+        // Leave room for the guard and follow-through.
         const drives = ["straightDrive", "coverDrive", "loftedCoverDrive"];
         add(300, 329, drives);
         add(914, 1000, drives);
         // A first-ball yorker was still tinting the bat at the field cut.
         add(300, 1000, ["digOut"]);
+        // A short ball on the iPhone opened with a cut. Prepare just
+        // its contact crops, without replaying another delivery.
+        if (openingPoses) add(300, 1000, ["cut"]);
         // A rematch shares the cache with the entire last innings. Retire
         // its other shot crops before filling the gaps so a stale pose
         // cannot evict an opening contact. Keep guard and inset artwork.
@@ -2950,11 +2991,11 @@
       }
     }
 
-    // On a dongle decode the 4 MP WebP straight into the bitmap the
-    // TV keeps. Avoid queuing a second full image decode ahead of the field.
-    // A kept URL is local. Older decoders can still use the image path.
+    // Decode the 4 MP WebP straight into the bitmap the TV keeps.
+    // Even on a larger display, converting an image synchronously can
+    // block the first setup card. Older decoders keep the image path.
     function loadShotPage(url) {
-      if (!packsFilm()) return loadImage(url);
+      if (!canBitmap) return loadImage(url);
       return fetch(url).then(response => {
         if (!response.ok) throw new Error("Shot sheet unavailable");
         return response.blob();
@@ -4271,8 +4312,12 @@
           caption.dataset.line = h.caption;
           setText("hud-caption-text", h.caption);
           caption.classList.remove("is-in");
-          void caption.offsetWidth;
-          caption.classList.add("is-in");
+          // A synchronous layout at contact competes with the first field
+          // draw on a dongle. Show its commentary immediately.
+          if (!cutsToField()) {
+            void caption.offsetWidth;
+            caption.classList.add("is-in");
+          }
         }
         if (caption.hidden) caption.hidden = false;
         // Build 212: while a ball is bowled the line sits under the top banner, clear of the pitch.
@@ -4509,6 +4554,8 @@
           stats.openingPasses = trial.passes;
           stats.openingGap = trial.gap;
           stats.openingRate = trial.rate;
+          if (trial.fallback) stats.openingFallback = 1;
+          if (cutsToField()) stats.fieldCut = 1;
         }
         if (steadyWatch.verdict && !(trial && trial.handoff)) stats.steady = steadyWatch.verdict.fps;
         if (counters.pose.length) {
@@ -4595,7 +4642,7 @@
         // A completed preparation list only describes the previous innings.
         // Recheck it once on rematch, before trialStep can use contactsReady.
         if (opening && filmReady && filmReady.contacts && filmReady.contacts.extended) filmReady.contacts = null;
-        trial = opening && senderUsesFilm && rehearsal.data && !options.noRehearsal ? makeTrial() : null;
+        trial = makeTrial();
         awaitingOpeningStatus = opening;
         if (opening) loadingCover(gettingReady, "Allow up to a minute. Play starts automatically.");
         filmWaiting = false;
@@ -4677,8 +4724,10 @@
       if (plan.weak) ready.weak = 1;
       // Receiver 116: a Chromecast Ultra's light plan (one opaque canvas); phones need do nothing about it.
       if (plan.light) ready.light = 1;
+      if (cutsToField()) ready.fieldCut = 1;
       send(ready);
       preloadBundled(helloKit, helloGround, helloViews);
+      if (opening && !trial) trial = makeTrial();
     }
 
     function report(where, error) {
@@ -5105,7 +5154,11 @@
       get cricketWanted() { return cricketWanted; },
       pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).
-      get rehearsal() { return { draws: rehearsal.draws, wanted: rehearsal.wanted, own: rehearsal.own, startedAt: rehearsal.startedAt, askedAt: rehearsal.askedAt }; },
+      get rehearsal() {
+        const pixels = [warmCanvas, lateWarmCanvas, rehearsal.canvas].reduce((count, c) => count + (c ? c.width * c.height : 0), 0);
+        return { draws: rehearsal.draws, wanted: rehearsal.wanted, own: rehearsal.own, startedAt: rehearsal.startedAt, askedAt: rehearsal.askedAt,
+          temporary: { samples: trial && trial.samples ? trial.samples.length : 0, live: rehearsal.live ? rehearsal.live.length : 0, pixels } };
+      },
       // Receiver 111: how warm the stadium's drawing is, and whether this stadium came on cold.
       get warmth() { return { warm: drawingWarm(), draws: rehearsal.draws + stadiumDraws, rehearsedFully, drewSteadily, cold: coldOn, wasCold, uncoveredAt }; },
       get selectedGame() { return selectedGame; },
