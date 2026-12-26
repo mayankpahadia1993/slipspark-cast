@@ -304,7 +304,10 @@
 
     // A match's start: held under the card until every picture is in, then `go` once its frames follow each other closely
     // (or after `steadyCap`). A phone that waits for `go` begins its match then; the phone also has its own safety timeout.
-    const START = { cap: 3500, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+    // New senders can wait 25 s. Leave five seconds for transport and a lost reply.
+    // Earlier phones still need the old 3.5 s deadline.
+    const START = { cap: 3500, waitCap: 20000, fresh: 350, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+    let canWait = false;
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000, clockOffset = null;
     function cover(waiting) {
       if (!options.manualClock && window.RallycadeLoading && window.RallycadeLoading.wait) {
@@ -315,12 +318,24 @@
       const s = starting;
       if (!s) return;
       const since = t - s.at;
-      if (drawn) {
-        if (s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
-        if (drew) { if (s.last !== null) s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0; s.last = t; }
+      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+      // A backlog can draw at full speed while the first serve is seconds ahead.
+      // Count only new, current pictures. A slower dongle may settle at 15 fps.
+      const current = drawn && drew && (!s.wait || stats.stale <= START.fresh);
+      if (current) {
+        // Start timing again after a stall, even if the next packet is on time.
+        const gap = s.last === null ? Infinity : t - s.last;
+        if (gap > START.fresh) s.freshAt = t;
+        s.steady = gap <= START.steadyGap ? s.steady + 1 : 0;
+        s.last = t;
+      } else if (drew) {
+        s.freshAt = s.last = null;
+        s.steady = 0;
       }
       const steady = s.steady >= START.steadyFrames;
-      if (!s.told && (steady || since >= START.cap || (s.shown !== null && since - s.shown >= START.steadyCap))) {
+      const expired = since >= (s.wait ? START.waitCap : START.cap);
+      const settled = s.wait ? current && t - s.freshAt >= START.steadyCap : s.shown !== null && since - s.shown >= START.steadyCap;
+      if (!s.told && (steady || settled || expired)) {
         s.told = true;
         cover(false);
         send({ t: "go", ms: Math.round(since), why: steady ? "steady" : "cap", shown: s.shown === null ? null : Math.round(s.shown) });
@@ -345,7 +360,7 @@
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
         drawn = false; lastKey = ""; lastPeople = {}; hudKey = "";
         matchAt = now(); shownAt = null;
-        starting = { at: matchAt, shown: null, steady: 0, last: null, told: false };
+        starting = { at: matchAt, wait: canWait, shown: null, steady: 0, last: null, freshAt: null, told: false };
       } else if (next !== "match") { starting = null; shownAt = null; if (next !== "result") lastKey = ""; }
       if (next !== "off") preload();
       view = next;
@@ -416,6 +431,7 @@
     function take(message) {
       switch (message.t) {
         case "hello": {
+          canWait = message.wait === 1;
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
