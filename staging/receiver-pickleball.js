@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 177;
+  const RECEIVER_VERSION = 178;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -137,7 +137,7 @@
     let manifest = null, manifestWait = null;
     const ballAtlases = new Map();
     const pictures = new Map(); // sheet -> {image, scale, loaded}
-    let plate = null, plateLoaded = false;
+    let plate = null;
     let look = "man", lookLoadedAt = null, helloAt = null, debug = false;
     let named = [];
     let view = "off", readyWords = null, resultWords = null;
@@ -318,11 +318,17 @@
     }
     // `size`: the bitmap's size when it is kept smaller than the file ([width, height]).
     function loadBitmap(url, size) {
+      const generation = releases;
       if (!canBitmap || bitmapBytes >= BITMAP_BUDGET) return Promise.resolve(null);
       return fetch(url).then((response) => { if (!response.ok) throw new Error("fetch " + url); return response.blob(); })
         .then((blob) => (size ? window.createImageBitmap(blob, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: "high" }).catch(() => window.createImageBitmap(blob))
           : window.createImageBitmap(blob)))
-        .then((bitmap) => { if (!bitmap || !(bitmap.width > 0)) return null; bitmapBytes += bitmap.width * bitmap.height * 4; return bitmap; })
+        .then((bitmap) => {
+          if (!bitmap || !(bitmap.width > 0)) return null;
+          if (generation !== releases || released) { if (bitmap.close) bitmap.close(); return null; }
+          bitmapBytes += bitmap.width * bitmap.height * 4;
+          return bitmap;
+        })
         .catch(() => null);
     }
 
@@ -349,7 +355,7 @@
         .then((blob) => window.createImageBitmap(blob))
         .then((bitmap) => {
           const bytes = bitmap.width * bitmap.height * 4;
-          if (pinnedBytes + bytes > PIN_BUDGET || !pictures.has(entry.name)) { if (bitmap.close) bitmap.close(); return; }
+          if (pinnedBytes + bytes > PIN_BUDGET || pictures.get(entry.name) !== entry) { if (bitmap.close) bitmap.close(); return; }
           pinnedBytes += bytes;
           pinned.push(bitmap);
           entry.image = bitmap;
@@ -409,30 +415,48 @@
     let plateWait = null, tallSettled = false;
     // Receiver 106: whether the bitmaps have come (or failed): the weak plan draws them, so a match's start waits for them.
     let canvasPlateSettled = false, canvasTallSettled = false;
+    // A singles setup does not need the two tall layers or their canvas
+    // bitmap. A split setup can ask early, and a direct join can arrive
+    // with only a tall frame. Old recordings preload both for seeking.
+    let tallRequested = false, cancelPlate = null;
+    function plateBitmap(tall) {
+      const generation = releases;
+      const high = Math.round(plannedCanvasWidth() * 9 / 16);
+      loadManifest().then(() => {
+        if (generation !== releases || released) return;
+        const spec = tall ? manifest.plateTall : manifest.plate;
+        const size = spec && spec.size;
+        const scaled = Array.isArray(size) && size[1] > high ? [Math.round(size[0] * high / size[1]), high] : null;
+        const url = tall ? base + "PickleballCourtTall.webp?v=" + RECEIVER_VERSION : plateImg.src;
+        loadBitmap(url, scaled).then((bitmap) => {
+          if (generation !== releases || released) { if (bitmap && bitmap.close) bitmap.close(); return; }
+          if (tall) { canvasTall = bitmap; canvasTallSettled = true; }
+          else { canvasPlate = bitmap; canvasPlateSettled = true; }
+          showStill();
+        });
+      });
+    }
+    function loadTall() {
+      if (tallRequested) return;
+      tallRequested = true;
+      if (!tallImgs[0]) { tallSettled = canvasTallSettled = true; return; }
+      plateBitmap(true);
+      tallImgs[0].onload = () => { tallPlate = tallImgs[0]; tallSettled = true; showStill(); };
+      tallImgs[0].onerror = () => { tallSettled = true; };
+      for (const image of tallImgs) {
+        if (!image) continue;
+        image.src = base + "PickleballCourtTall.webp?v=" + RECEIVER_VERSION;
+        if (image.decode && !weak) image.decode().catch(() => {});
+      }
+    }
     function loadPlate() {
       if (plate) return Promise.resolve(plate);
       if (plateWait) return plateWait;
-      plateLoaded = true;
       plateImg.src = base + "PickleballCourt.webp?v=" + RECEIVER_VERSION;
-      const high = Math.round(plannedCanvasWidth() * 9 / 16);
-      const sized = (size) => (Array.isArray(size) && size[1] > high ? [Math.round(size[0] * high / size[1]), high] : null);
-      loadManifest().then(() => {
-        loadBitmap(plateImg.src, sized(manifest.plate && manifest.plate.size)).then((bitmap) => { canvasPlate = bitmap; canvasPlateSettled = true; showStill(); });
-        if (tallImgs[0]) loadBitmap(base + "PickleballCourtTall.webp?v=" + RECEIVER_VERSION, sized(manifest.plateTall && manifest.plateTall.size)).then((bitmap) => { canvasTall = bitmap; canvasTallSettled = true; showStill(); });
-        else canvasTallSettled = true;
-      });
-      if (tallImgs[0] && !tallImgs[0].src) {
-        tallImgs[0].onload = () => { tallPlate = tallImgs[0]; tallSettled = true; showStill(); };
-        tallImgs[0].onerror = () => { tallSettled = true; };
-        for (const image of tallImgs) {
-          if (!image) continue;
-          image.src = base + "PickleballCourtTall.webp?v=" + RECEIVER_VERSION;
-          // Decoded ahead of its first showing (receiver 97: 6.3 MB each, first shown on a split match's first frame).
-          // Receiver 106: not on a weak dongle, where the layers never show (the canvas draws its bitmap).
-          if (image.decode && !weak) image.decode().catch(() => {});
-        }
-      } else if (!tallImgs[0]) tallSettled = true;
+      plateBitmap(false);
+      if (options.manualClock) loadTall();
       plateWait = new Promise((resolve) => {
+        cancelPlate = () => resolve(null);
         const done = () => { plate = plateImg.naturalWidth ? plateImg : null; resolve(plate); showStill(); };
         if (plateImg.complete && plateImg.naturalWidth) done();
         else { plateImg.onload = done; plateImg.onerror = () => resolve(null); }
@@ -472,7 +496,15 @@
     let releases = 0;
     function releaseGame() {
       if (released || !options.waitForGame) return;
+      // Removing the image handlers used to leave a Promise pending.
+      // Neither that wait nor a late decode belongs to the next court.
       releases += 1;
+      if (lookLoadedAt !== null || loading || named.length) pending = { look, sheets: named.slice() };
+      loading = 0;
+      if (cancelPlate) cancelPlate();
+      cancelPlate = null;
+      tallRequested = false;
+      if (view !== "off") setView({ v: "off" });
       stop();
       if (warmRaf) endWarm();
       // A pinned sheet's image is its bitmap: closed by unpin. Every other sheet's image lets its bytes go.
@@ -484,15 +516,13 @@
       unpin();
       [canvasPlate, canvasTall].forEach((bitmap) => { try { if (bitmap && bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       canvasPlate = null; canvasTall = null; canvasPlateSettled = false; canvasTallSettled = false; bitmapBytes = 0;
-      plate = null; plateWait = null; plateLoaded = false; tallPlate = null; tallSettled = false;
+      plate = null; plateWait = null; tallPlate = null; tallSettled = false;
       [plateImg, plateImg2, tallImgs[0], tallImgs[1]].forEach((image) => {
         if (!image || !image.removeAttribute) return;
         image.onload = null; image.onerror = null;
         image.removeAttribute("src");
       });
       if (!weak && canvas && canvas.width) { canvas.width = 0; canvas.height = 0; canvasPx = 0; lastDrawn = null; }
-      // Its look loads again when pickleball is chosen again (as the hello asked).
-      if (lookLoadedAt !== null || named.length) pending = { look, sheets: named.slice() };
       lookLoadedAt = null;
       warmDone = false;
       stillShown = ""; weakKey = "";
@@ -514,16 +544,24 @@
     function preload(nextLook, sheets) {
       look = nextLook === "woman" ? "woman" : "man";
       if (Array.isArray(sheets)) named = sheets.filter((s) => typeof s === "string").slice(0, 64);
-      const started = now();
+      const started = now(), generation = releases;
       loading += 1;
       warmDone = false;
-      return loadManifest().then(() => Promise.all([loadPlate()].concat(core.sheetsFor(manifest, look, named).map(loadSheet)))).then((loaded) => {
+      return loadManifest().then(() => {
+        if (generation !== releases || released) return null;
+        return Promise.all([loadPlate()].concat(core.sheetsFor(manifest, look, named).map(loadSheet)));
+      }).then((loaded) => {
+        if (generation !== releases || released) return;
         loading -= 1;
         lookLoadedAt = now();
         const missing = loaded.filter((x) => !x).length;
         warm();
         send({ t: "loaded", look, ms: Math.round(lookLoadedAt - started), missing, warm: warmMode });
-      }, (error) => { loading -= 1; throw error; });
+      }, (error) => {
+        if (generation !== releases || released) return;
+        loading -= 1;
+        throw error;
+      });
     }
 
     // MARK: The match's start (receiver 97)
@@ -543,11 +581,23 @@
     // and Android from the builds after 311 and 27461; the `ready`'s `go: 1` tells them this TV says it) holds its
     // first serve until then, so what stutters is a court where nobody moves yet. An older phone plays on underneath, as
     // it did while a sheet was missing. Never longer than `START.cap` from the match coming on (the phones' own cap is
-    // 4 s). The hello's `hold: 0` (benches) starts as receiver 96 did. Not on a manual clock (the film, tests' own draws).
+    // 4 s). A negotiated court start waits for advancing draws instead. The hello's `hold: 0` (benches) starts as receiver 96 did. Not on a manual clock (the film, tests' own draws).
     const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100, loopTimeout: 750 };
     let loading = 0, holdOn = !options.manualClock, starting = null, matchAt = null, statsEvery = 2000;
     // Receiver 109: when the match's own frames began to show (warm reports count from here), null while none do.
     let shownAt = null;
+    // A waiting sender can send the stationary court sparingly until the
+    // first complete draw. Echo its start stamp so retries and rematches
+    // cannot consume an earlier match's acknowledgement.
+    let courtStart = null, courtGo = null;
+    function reportCourt() {
+      if (courtStart === null) return;
+      if (courtGo && stats.lastDraw !== null && now() - stats.lastDraw + stats.stale <= 350) {
+        send(courtGo);
+      } else {
+        send({ t: "court", start: courtStart, drawn: drawn ? 1 : 0 });
+      }
+    }
     function beginStart(wait) {
       matchAt = now();
       // A new phone keeps feeding the ready court until go. A slow draw on
@@ -621,10 +671,14 @@
       }
       s.last = t;
       const expired = s.wait ? since >= 20000 : since - s.shown >= START.steadyCap || since >= START.cap;
-      if (s.steady >= START.steadyFrames || expired) {
+      // A new sender stays on the cover if the court has never painted.
+      // Preserve the earlier cap for senders without the draw handshake.
+      if (s.steady >= START.steadyFrames || (expired && courtStart === null)) {
         starting = null;
         cover(false);
-        send({ t: "go", ms: Math.round(since), why: s.steady >= START.steadyFrames ? "steady" : "cap", load: Math.round(s.load), shown: Math.round(s.shown), warmed: stats.warmed || 0 });
+        const go = { t: "go", ms: Math.round(since), why: s.steady >= START.steadyFrames ? "steady" : "cap", load: Math.round(s.load), shown: Math.round(s.shown), warmed: stats.warmed || 0 };
+        if (courtStart !== null) { go.start = courtStart; courtGo = go; }
+        send(go);
       }
       return true;
     }
@@ -917,6 +971,7 @@
       stats.stale = shown.stale; stats.queue = shown.ahead;
       if (!drawn && missing === 0 && plate) {
         drawn = true; applyView();
+        reportCourt();
         if (debug && matchAt !== null) send({ t: "shown", ms: Math.round(now() - matchAt) });
       }
       return true;
@@ -1044,29 +1099,35 @@
     }
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
+      const stamp = next === "match" && message.wait === 1 && holdOn && Number.isSafeInteger(message.start) ? message.start : null;
+      const began = next === "match" && (view !== "match" || stamp !== courtStart);
+      if (!began && stamp !== null) { reportCourt(); return; }
+      courtStart = stamp;
+      courtGo = null;
       if (next !== "match") cover(false);
-      else if (view !== "match" && !options.manualClock && message.wait !== 0 && holdOn) cover(true);
+      else if (began && !options.manualClock && message.wait !== 0 && holdOn) cover(true);
       if (message.ready) readyWords = message.ready;
       // Receiver 129: each setup chooses the plan its match draws in (Side by Side on a Chromecast dongle: the weak one).
       if (next === "ready" && view !== "match") setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, !!(message.ready && message.ready.split === 1)));
       if (message.result) resultWords = message.result;
-      if (next === "match" && view !== "match") {
+      if (began) {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset); drawn = false; lastDrawn = null;
         // Receiver 106: an opaque canvas keeps its photograph (cleared, it would be black under the card).
         if (!weak) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
         weakKey = "";
       }
-      const began = next === "match" && view !== "match";
       // Receiver 112 (the Living Room TV's Ultra under memory pressure through cricket's innings after a match): pickleball
       // off, its 1280 x 720 canvas lets its pixels go (sizeCanvas makes them again at the next draw). Not on a weak
       // dongle, whose opaque canvas keeps the court's photograph.
       if (next === "off" && view !== "off" && !weak && canvas.width) { canvas.width = 0; canvas.height = 0; canvasPx = 0; lastDrawn = null; }
       view = next;
       if (began) beginStart(message.wait === 1); else if (view !== "match") { starting = null; shownAt = null; }
-      if (view !== "off") { loadPlate(); }
+      if (view !== "off") loadPlate();
+      if (view === "ready" && message.ready && message.ready.split === 1) loadTall();
       // Each setup warms the pictures again: a Chromecast lets decoded pictures go (receiver 79).
       if (view === "ready") warm();
       applyView();
+      if (began) reportCourt();
     }
 
     // MARK: Loop and stats
@@ -1178,7 +1239,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 4, response: 1 };
+              paddle: 1, locker: 4, response: 1, court: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
@@ -1211,9 +1272,11 @@
         case "f": {
           // A split-screen or Doubles frame with that mode off is never drawn (core.frameAllowed).
           if (modeRefused || !core.frameAllowed(message, modes)) return;
+          if (courtStart !== null && message.s < courtStart) return;
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {
+            if (!tallRequested && message.o.some(op => op && op[0] === "P" && op[5] === 1)) loadTall();
             recoverLoop(local);
             stats.frames += 1;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
