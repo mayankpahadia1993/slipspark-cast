@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 178;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 179;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -89,62 +89,61 @@
 .bx-streak { display: flex; align-items: center; gap: 7px; padding: 0 15px; border-radius: 18px; font-size: 15px; font-weight: 900; letter-spacing: 1.6px; color: rgba(255,255,255,.7); }
 .bx-streak i { width: 20px; height: 20px; color: var(--gold); }
 .bx-streak b { font-size: 24px; color: #fff; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.bx-mid { position: absolute; left: 50%; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); white-space: nowrap; }
-.bx-line { top: 592px; height: 60px; padding: 0 28px; border-radius: 30px; flex-direction: row; align-items: center; font-size: 28px; font-weight: 900; letter-spacing: 2px; }
-.bx-hud[data-mode="shadow"] .bx-line { top: 470px; }
-.bx-tell { top: 434px; padding: 6px 44px 20px; border-radius: 46px; gap: 8px; }
-.bx-counter.bx-low { top: 460px; }
-.bx-tell-row { display: flex; align-items: center; gap: 20px; }
-.bx-tell-row i { width: 58px; height: 58px; color: var(--gold); }
-.bx-tell-row strong { font-size: 104px; font-weight: 900; line-height: 1.05; }
-.bx-counter .bx-tell-row i { width: 48px; height: 48px; }
-.bx-counter .bx-tell-row strong { font-size: 78px; color: var(--gold); }
-.bx-timer { width: 290px; height: 10px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.2); }
+/* One word at a time, always in the same place beside him (core PLACES): its middle is --sx, --sy. */
+.bx-mid { position: absolute; left: var(--sx); top: var(--sy); display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -50%); white-space: nowrap; }
+.bx-line { padding: 8px 17px 10px; border-radius: 26px; font-weight: 900; line-height: 1.04; }
+.bx-line span { color: rgba(255,255,255,.85); }
+.bx-line[data-go="1"] { border: 3px solid var(--lime); }
+.bx-tell { padding: 6px 17px 12px; border-radius: 26px; gap: 6px; border: 3px solid var(--gold); }
+.bx-tell-row { display: flex; align-items: center; gap: .14em; }
+.bx-tell-row i { width: .74em; height: .74em; color: var(--gold); }
+.bx-tell-row strong { font-weight: 900; line-height: 1.02; }
+.bx-counter .bx-tell-row strong { color: var(--gold); }
+.bx-timer { width: 100%; height: 9px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.2); }
 .bx-timer i { display: block; width: 100%; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, var(--red), var(--gold)); will-change: transform; }
 .bx-counter .bx-timer i { background: var(--gold); }
 .bx-pop { animation: bx-pop .22s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes bx-pop { 0% { opacity: 0; transform: translateX(-50%) scale(.55); } 100% { opacity: 1; transform: translateX(-50%) scale(1); } }
-.bx-word { position: absolute; left: 0; top: 0; font-size: 54px; font-weight: 900; font-style: italic; letter-spacing: 2px; white-space: nowrap; will-change: transform, opacity; }
-.bx-word.bx-small { font-size: 40px; }
-.bx-count { position: absolute; left: 0; right: 0; top: 150px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.bx-count.bx-zero { top: 104px; }
-.bx-count.bx-zero .bx-rule { display: none; }
-.bx-count.bx-rising { top: 586px; }
+@keyframes bx-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.55); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.bx-word { font-weight: 900; will-change: transform, opacity; }
+.bx-count { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bx-count.bx-flank { left: var(--sx); top: var(--sy); padding: 8px 17px 10px; border-radius: 26px; background: rgba(var(--night), .74); border: 3px solid rgba(255,255,255,.4); transform: translate(-50%, -50%); white-space: nowrap; }
+.bx-count.bx-flank strong { font-size: 54px; }
+.bx-count.bx-flank .bx-rule { height: auto; padding: 0; gap: 10px; background: none; border: 0; box-shadow: none; letter-spacing: 0; }
+.bx-count.bx-flank .bx-rise { display: none; }
 .bx-count.bx-rising strong { display: none; }
-.bx-count strong { font-size: 250px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-.bx-count strong.bx-words { font-size: 112px; line-height: 1; }
+.bx-count strong { font-size: 226px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .bx-count.bx-player strong { color: var(--red); }
 .bx-count strong.bx-in { animation: bx-in .22s ease-out; }
 @keyframes bx-in { 0% { opacity: 0; transform: scale(1.5); } 100% { opacity: 1; transform: scale(1); } }
-.bx-rule { display: flex; align-items: center; gap: 20px; height: 72px; padding: 0 34px; border-radius: 36px; font-size: 33px; font-weight: 900; letter-spacing: 2.6px; }
+.bx-rule { display: flex; align-items: center; gap: .5em; height: 64px; padding: 0 28px; border-radius: 32px; font-weight: 900; white-space: nowrap; }
 .bx-rule.bx-up span { color: var(--lime); }
-.bx-rise { display: flex; gap: 8px; }
-.bx-rise i { width: 15px; height: 30px; border-radius: 8px; background: rgba(255,255,255,.25); }
+.bx-rise { display: flex; gap: 6px; }
+.bx-rise i { width: 11px; height: 26px; border-radius: 6px; background: rgba(255,255,255,.25); }
 .bx-rise i.on { background: var(--lime); }
 .bx-rule b { color: var(--lime); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.bx-banner { position: absolute; left: 0; right: 0; top: 434px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.bx-banner span { font-size: 26px; font-weight: 900; letter-spacing: 4.4px; color: var(--lime); }
-.bx-banner strong { font-size: 140px; font-weight: 900; line-height: 1; }
-.bx-banner em { font-style: normal; font-size: 27px; font-weight: 900; letter-spacing: 5px; color: rgba(255,255,255,.75); }
-.bx-banner[data-kind="go"] span { color: #fff; }
-.bx-banner[data-kind="go"] strong { font-size: 180px; font-style: italic; }
-.bx-banner[data-kind="over"] strong { font-size: 150px; font-style: italic; }
+.bx-banner { gap: 3px; }
+.bx-banner.bx-middle { left: 640px; top: 190px; }
+.bx-banner span { font-size: 19px; font-weight: 900; letter-spacing: 1.6px; color: var(--lime); }
+.bx-banner strong { font-weight: 900; line-height: 1; }
+.bx-banner em { font-style: normal; font-size: 19px; font-weight: 900; letter-spacing: 3px; color: rgba(255,255,255,.75); }
 .bx-banner.bx-in strong { animation: bx-in .3s cubic-bezier(.2, 1.2, .4, 1); }
-.bx-chips { position: absolute; left: 0; right: 0; bottom: 56px; display: flex; justify-content: center; align-items: center; gap: 17px; }
+.bx-chips { position: absolute; height: 100px; display: flex; justify-content: center; align-items: center; gap: 13px; transform-origin: 50% 0; }
 .bx-chip { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 70px; height: 70px; border-radius: 50%; font-size: 33px; font-weight: 900;
   background: rgba(var(--night), .6); box-shadow: inset 0 0 0 2.5px rgba(255,255,255,.3); transition: width .25s, height .25s; }
 .bx-chip i { width: 46%; height: 46%; }
 .bx-chip.now { width: 100px; height: 100px; font-size: 54px; color: #070909; background: var(--lime); box-shadow: 0 0 28px rgba(214,255,56,.7); }
-.bx-chip.done { width: 56px; height: 56px; color: #070909; box-shadow: none; }
+.bx-chip.done { width: 58px; height: 58px; color: #070909; box-shadow: none; }
 .bx-chip.done.miss { color: #fff; }
-.bx-chip span { position: absolute; left: 50%; top: 100%; margin-top: 7px; transform: translateX(-50%); font-size: 22px; font-weight: 900; letter-spacing: 2.4px; color: #fff; white-space: nowrap; }
-.bx-burnout { position: absolute; left: 0; right: 0; bottom: 0; height: 250px; display: flex; align-items: flex-end; background: linear-gradient(rgba(255,77,26,0), rgba(255,77,26,.42)); }
-.bx-burnout-band { width: 100%; height: 90px; display: flex; align-items: center; gap: 22px; padding: 0 44px; color: #070909; border-top: 1.5px solid rgba(255,255,255,.5);
-  background: linear-gradient(90deg, #ffbd33, #ff5c29, #eb2933); }
-.bx-burnout-band i { width: 34px; height: 34px; }
-.bx-burnout-band span { flex: 1; font-size: 37px; font-weight: 900; letter-spacing: 7px; }
-.bx-burnout-band strong { font-size: 96px; font-weight: 900; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
-.bx-burnout-band em { font-style: normal; font-size: 23px; font-weight: 900; letter-spacing: 3.4px; }
+.bx-chip span { position: absolute; left: 50%; top: 100%; margin-top: 7px; transform: translateX(-50%); font-size: 22px; font-weight: 900; letter-spacing: 1.6px; color: #fff; white-space: nowrap; }
+.bx-chip:first-child span { left: 0; transform: none; }
+/* The free seconds: heat along the bottom of the picture, and the punches counted in the word's place. */
+.bx-burnout { position: absolute; inset: 0; background: linear-gradient(rgba(255,77,26,0) 66%, rgba(255,77,26,.42)); }
+.bx-burnout-band { position: absolute; left: var(--sx); top: var(--sy); transform: translate(-50%, -50%); height: 96px; display: grid; grid-template-columns: auto auto auto; column-gap: 7px; align-items: center; padding: 0 14px; border-radius: 28px; color: #070909;
+  border: 1.5px solid rgba(255,255,255,.45); background: linear-gradient(90deg, #ffbd33, #ff5c29, #eb2933); white-space: nowrap; }
+.bx-burnout-band i { width: 22px; height: 22px; align-self: end; }
+.bx-burnout-band span { font-size: 22px; font-weight: 900; align-self: end; }
+.bx-burnout-band strong { grid-row: 1 / 3; grid-column: 3; margin-left: 5px; font-size: 62px; font-weight: 900; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+.bx-burnout-band em { grid-column: 1 / 3; font-style: normal; font-size: 16px; font-weight: 900; letter-spacing: 1.4px; align-self: start; opacity: .8; }
 .bx-over { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
 .bx-paused { padding: 34px 72px; border-radius: 52px; font-size: 104px; font-weight: 900; letter-spacing: 4px; }
 .bx-lost { max-width: 820px; padding: 40px 64px; border-radius: 48px; text-align: center; font-size: 52px; font-weight: 900; line-height: 1.15; }
@@ -205,12 +204,12 @@
     </div>
     <div class="bx-burnout" data-bx="burnout" hidden><div class="bx-burnout-band"><i>${ICONS.flame}</i><span></span><strong>0</strong><em></em></div></div>
     <div class="bx-chips" data-bx="chips" hidden></div>
-    <div class="bx-mid bx-line bx-glass" data-bx="line" hidden></div>
+    <div class="bx-mid bx-line bx-glass" data-bx="line" hidden><span></span><strong></strong></div>
     <div class="bx-mid bx-tell bx-glass" data-bx="tell" hidden><div class="bx-tell-row"><i></i><strong></strong></div><div class="bx-timer"><i></i></div></div>
     <div class="bx-mid bx-tell bx-counter bx-glass" data-bx="counter" hidden><div class="bx-tell-row"><i>${ICONS.bolt}</i><strong></strong></div><div class="bx-timer"><i></i></div></div>
-    <div class="bx-word bx-shadow" data-bx="word" hidden></div>
+    <div class="bx-mid bx-word bx-shadow" data-bx="word" hidden></div>
     <div class="bx-count" data-bx="count" hidden><strong class="bx-shadow"></strong><div class="bx-rule bx-glass"><span></span><div class="bx-rise" hidden></div><b hidden></b></div></div>
-    <div class="bx-banner" data-bx="banner" hidden><span class="bx-shadow"></span><strong class="bx-shadow"></strong><em class="bx-shadow"></em></div>
+    <div class="bx-mid bx-banner" data-bx="banner" hidden><span class="bx-shadow"></span><strong class="bx-shadow"></strong><em class="bx-shadow"></em></div>
     <div class="bx-over" data-bx="paused" hidden><div class="bx-paused bx-glass"></div></div>
     <div class="bx-over" data-bx="lost" hidden><div class="bx-lost bx-glass"></div></div>
     <div class="bx-over" data-bx="rest" hidden><div class="bx-rest bx-glass">
@@ -642,6 +641,7 @@
       set(key, entry.id, () => {
         if (icon) node.querySelector("i").innerHTML = ICONS[entry.answer] || ICONS.slip;
         setText(node.querySelector("strong"), entry.word);
+        node.querySelector(".bx-tell-row").style.fontSize = entry.size + "px";
         if (!weak) { node.classList.remove("bx-pop"); void node.offsetWidth; node.classList.add("bx-pop"); }
       });
       // The line under it runs out as the moment comes (a weak dongle: in twelfths).
@@ -653,7 +653,7 @@
       show(hud, !!h);
       if (!h) return;
       const fight = h.mode === "fight";
-      set("mode", h.mode, (v) => { hud.dataset.mode = v; show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, !fight); show(parts.score, !fight); });
+      set("mode", h.mode, (v) => { hud.dataset.mode = v; const [x, y, wide, high] = core.PLACES.say[v]; hud.style.setProperty("--sx", x + wide / 2 + "px"); hud.style.setProperty("--sy", y + high / 2 + "px"); show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, !fight); show(parts.score, !fight); });
       // Covered (a rest, the pause, the player lost): the picture dims under the card, and the top row with it.
       set("dim", h.dim, (v) => { hud.classList.toggle("bx-dim", v); show(parts.veil, v); });
       set("round", h.round + "/" + h.rounds, () => { setText(parts.round, "R" + h.round); setText(parts.of, "OF " + h.rounds); });
@@ -673,32 +673,29 @@
       }
       timed(parts.tell, "tell", h.tell, true);
       timed(parts.counter, "counter", h.counter, false);
-      set("low", !!h.signLow, (v) => parts.counter.classList.toggle("bx-low", v));
-      // A short word where something happened, lifting a little as it goes.
+      // What just happened, lifting a little as it goes.
       show(parts.word, !!h.word);
       if (h.word) {
-        set("word", h.word.id + h.word.text, () => { setText(parts.word, h.word.text); parts.word.style.color = core.TONES[h.word.tone]; parts.word.classList.toggle("bx-small", h.word.small); shown.wordWide = parts.word.offsetWidth; });
-        // The word's near edge (or its middle) where the core put it, and all of it on the stage.
-        const wide = shown.wordWide || 0, edge = h.word.x * core.STAGE.width;
-        const x = Math.max(16, Math.min(core.STAGE.width - wide - 16, h.word.anchor === "left" ? edge : h.word.anchor === "right" ? edge - wide : edge - wide / 2));
-        const y = h.word.y * core.STAGE.height - 30 + (weak ? 0 : h.word.lift);
-        set("wordAt", Math.round(x) + "," + Math.round(y), () => { parts.word.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)"; });
+        set("word", h.word.id + h.word.text, () => { setText(parts.word, h.word.text); parts.word.style.color = core.TONES[h.word.tone]; parts.word.style.fontSize = h.word.size + "px"; });
+        set("wordAt", weak ? 0 : Math.round(h.word.lift), (v) => { parts.word.style.transform = "translate(-50%, calc(-50% + " + v + "px))"; });
         set("wordAlpha", weak ? 1 : Math.round(h.word.alpha * 20) / 20, (v) => { parts.word.style.opacity = v; });
       } else shown.word = "";
       // The referee's count in huge numerals, with the rule under them.
-      show(parts.count, !!h.count && !h.count.wait);
-      if (h.count && !h.count.wait) {
+      show(parts.count, !!h.count);
+      if (h.count) {
         const c = h.count, big = parts.count.querySelector("strong"), rule = parts.count.querySelector(".bx-rule");
         set("count", c.text + c.who, () => {
           setText(big, c.text);
-          big.classList.toggle("bx-words", c.number === 0);
           parts.count.classList.toggle("bx-player", c.who === "player");
-          // "Down!" stands at the top once he has gone down (core hudView `wait`); the numerals over the canvas he lies on.
-          parts.count.classList.toggle("bx-zero", c.number === 0);
           if (!weak) { big.classList.remove("bx-in"); void big.offsetWidth; big.classList.add("bx-in"); }
         });
-        // Getting up, the picture comes back to his face: the numeral goes and "Back up" stands low, where the line does.
-        set("rule", c.title + c.rising, () => { setText(rule.querySelector("span"), c.title); rule.classList.toggle("bx-up", c.rising); parts.count.classList.toggle("bx-rising", c.rising); });
+        // In the middle once whoever fell lies there; beside him while he falls, and as he rises ("Back up", no numeral).
+        set("countAt", c.middle, (v) => {
+          const [x, y, wide] = core.PLACES.middle;
+          parts.count.classList.toggle("bx-flank", !v);
+          Object.assign(parts.count.style, v ? { left: x + "px", top: y + "px", width: wide + "px" } : { left: "", top: "", width: "" });
+        });
+        set("rule", c.title + c.rising + c.titleSize, () => { setText(rule.querySelector("span"), c.title); rule.style.fontSize = c.titleSize + "px"; rule.classList.toggle("bx-up", c.rising); parts.count.classList.toggle("bx-rising", c.rising); });
         set("rise", c.showRise ? c.punches + "/" + c.needs : "", (v) => {
           const pips = rule.querySelector(".bx-rise"), tally = rule.querySelector("b");
           show(pips, !!v); show(tally, !!v);
@@ -711,9 +708,11 @@
       // The big words: the round before its bell, the bell, the end.
       show(parts.banner, !!h.banner);
       if (h.banner) {
-        set("banner", h.banner.kind + h.banner.title + h.banner.eyebrow, () => {
+        set("banner", h.banner.kind + h.banner.title + h.banner.eyebrow + h.banner.middle, () => {
           const [eyebrow, title, sub] = parts.banner.children;
           parts.banner.dataset.kind = h.banner.kind;
+          parts.banner.classList.toggle("bx-middle", h.banner.middle);
+          title.style.fontSize = h.banner.size + "px";
           setText(eyebrow, h.banner.eyebrow); show(eyebrow, !!h.banner.eyebrow);
           setText(title, h.banner.title); title.style.color = h.banner.kind === "ready" ? "#fff" : core.TONES[h.banner.tone];
           setText(sub, h.banner.sub); show(sub, !!h.banner.sub);
@@ -721,13 +720,21 @@
         });
       } else shown.banner = "";
       show(parts.line, !!h.line);
-      if (h.line) set("line", h.line.text + h.line.tone, () => { setText(parts.line, h.line.text); parts.line.style.color = core.TONES[h.line.tone]; });
+      if (h.line) set("line", h.line.text + h.line.why + h.line.tone + h.line.go, () => {
+        const [why, what] = parts.line.children;
+        setText(why, h.line.why); show(why, !!h.line.why); why.style.fontSize = h.line.whySize + "px";
+        setText(what, h.line.text); what.style.fontSize = h.line.size + "px"; what.style.color = core.TONES[h.line.tone];
+        parts.line.dataset.go = h.line.go ? "1" : "0";
+      });
+      else shown.line = "";
       // Shadow Boxing: the combination as numbered chips, the one to throw now large and lit with its name under it.
       show(parts.chips, !!h.chips);
       if (h.chips) {
         set("chips", JSON.stringify(h.chips) + h.chipName, () => {
+          const [x, y, wide] = core.PLACES.chips, row = h.chipRow;
+          Object.assign(parts.chips.style, { left: x + "px", top: y + "px", width: wide + "px", transform: "scale(" + row.scale.toFixed(3) + ")" });
           parts.chips.textContent = "";
-          for (const chip of h.chips) {
+          for (const chip of h.chips.slice(row.first, row.first + row.shown)) {
             const node = document.createElement("div");
             node.className = "bx-chip " + chip.state + (chip.judgement === "miss" ? " miss" : "");
             if (chip.state === "done") {

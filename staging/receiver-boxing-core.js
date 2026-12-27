@@ -49,8 +49,22 @@
   const MAX_BLEND_GAP = 160;
   // How far behind the phone the TV draws, as pickleball's (receiver-pickleball-core.js DELAY says why each is so).
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
-  // A short word over the picture is said for this long, coming in and lifting as it goes (BoxingWire.wordSeconds).
+  // A short word is said for this long, coming in and lifting as it goes (the phone's own is a little shorter).
   const WORD_SECONDS = 0.8;
+
+  // Where the words go on the stage (the phones' BoxingWords, on this HUD's own bars; the owner, Dec 25 2026: "Move the big
+  // words off the rival and your gloves, and show one instruction at a time"): [x, y, width, height]. One word at a time,
+  // beside him under the bars, where neither he nor the player's hands ever come; Shadow Boxing's chips on the other side;
+  // the count and a knockout in the middle, over whoever lies on the canvas.
+  const PLACES = { say: { fight: [914, 100, 312, 110], shadow: [957, 124, 269, 110] }, chips: [52, 96, 271, 132], middle: [390, 96, 500, 314], end: [272, 100, 736, 180] };
+  // The biggest each kind is written there; and an instruction's plate round it, both sides together.
+  const MOST = { tell: 74, gap: 68, counter: 68, go: 88, ready: 58, over: 70, end: 154, word: 60, small: 44, hint: 50, why: 23, rule: 33 };
+  const PLATE = 34, ARROW = 0.95;
+  // A chip asked for now is so wide, the others with the gap before them, and the row with the name under it so high.
+  const CHIP = { now: 100, step: 83, high: 132 };
+  // How wide words are for their size, in a heavy round face (the phones' BoxingWords.wide), and the size that fits.
+  const wideOf = (words) => [...String(words)].reduce((sum, letter) => sum + (letter === "I" ? 0.36 : " .!".includes(letter) ? 0.34 : "MW".includes(letter) ? 1.02 : 0.76), 0);
+  const fit = (words, most, wide, beside) => Math.floor(Math.min(most, wide / Math.max(0.5, wideOf(words) + (beside || 0))));
 
   const tenth = (v) => Number(v) / 10;
   const milli = (v) => Number(v) / 1000;
@@ -561,6 +575,12 @@
           return { token, judgement, state: i === current ? "now" : judgement ? "done" : "wait", glyph: /^[1-6]$/.test(token) ? token : token === "duck" ? "duck" : "slip" };
         });
         view.chipName = current >= 0 ? text(combo.n, 20) : "";
+        // As many as fit beside the trainer, never under the three that matter (this one and the next two): the one asked
+        // for now first, or the one before it when there is room to see how that went (BoxingWords.chips, first).
+        const [, , wide, high] = PLACES.chips, count = view.chips.length, tall = Math.min(1, high / CHIP.high);
+        const shown = Math.max(1, Math.min(count, Math.max(3, Math.floor((wide / tall - CHIP.now) / CHIP.step) + 1)));
+        const next = view.chips.findIndex((chip) => !chip.judgement);
+        view.chipRow = { shown, first: Math.max(0, Math.min((next < 0 ? count : next) - (shown > 3 ? 1 : 0), count - shown)), scale: Math.min(tall, wide / (CHIP.now + (shown - 1) * CHIP.step)) };
       }
     }
     // His head comes up under the clock (the player ducks as his head snaps back, a few frames in a fight): the clock
@@ -568,52 +588,40 @@
     if (frame && frame.head) {
       const head = onScreen(frame.head, frame, width, height), r = frame.head[2] * Math.max(width / frame.crop.width, height / frame.crop.height) * frame.camera.zoom;
       view.clockAway = head[1] - r * 0.9 < height * 0.128 && Math.abs(head[0] - width / 2) < width * 0.1 + r;
-      // And down to COUNTER under it (folded over a punch): that goes down a little.
-      view.signLow = head[1] + r > height * 0.6 && Math.abs(head[0] - width / 2) < width * 0.21 + r;
     }
     const left = (entry) => (Number(entry.d) > 0 ? clamp((Number(entry.at) - c) / Number(entry.d), 0, 1) : 0);
-    if (h.tl && typeof h.tl === "object" && h.tl.w) view.tell = { id: Number(h.tl.at) || 0, word: text(h.tl.w, 12), answer: h.tl.a === "duck" ? "duck" : "slip", left: left(h.tl) };
-    else if (h.ct && typeof h.ct === "object" && Number(h.ct.at) > c) view.counter = { id: Number(h.ct.at) || 0, word: text(h.ct.w || "COUNTER", 12), left: left(h.ct) };
-    if (h.wd && typeof h.wd === "object" && h.wd.w) {
-      const age = (c - Number(h.wd.at)) / 1000;
-      if (age >= 0 && age < WORD_SECONDS) {
-        // Beside his head on the side the glove did not come from (the word's near edge a head's radius and a quarter
-        // from its middle, so its letters never reach his face), beside the card under his chin (DODGED and BLOCKED: a step
-        // away his chin comes down to 0.6 of the height, so the card and the line fill all there is under it), or a little
-        // above the mitt. `anchor`: which part of the word stands at `x`.
-        let at = [0.73, 0.71], anchor = "left";
-        const spot = (point) => { const p = onScreen(point, frame, width, height); return [p[0] / width, p[1] / height]; };
-        if ((h.wd.k === "hl" || h.wd.k === "hr") && frame) {
-          const side = h.wd.k === "hr" ? 1 : -1;
-          anchor = side > 0 ? "left" : "right";
-          at = frame.head ? spot([frame.head[0] + side * frame.head[2] * 1.25, frame.head[1] - frame.head[2] * 0.5]) : [0.5 + side * 0.08, 0.3];
-        }
-        if (h.wd.k === "mitt" && frame) {
-          const on = frame.mitt || (frame.head && frame.head.slice(0, 2));
-          at = on ? spot(on) : [0.5, 0.43];
-          at = [at[0], at[1] - 0.13];
-          // A mitt held beside the face would put the word on it: then it stands over the hair instead.
-          if (frame.head) {
-            const head = spot(frame.head), r = frame.head[2] * Math.max(width / frame.crop.width, height / frame.crop.height) * frame.camera.zoom;
-            if (Math.abs(at[0] * width - head[0] * width) < r * 1.2 + 150 && Math.abs(at[1] * height - head[1] * height) < r * 1.2 + 34) at = [at[0], head[1] - (r * 1.2 + 36) / height];
-          }
-        }
-        view.word = { id: Number(h.wd.at) || 0, text: text(h.wd.w, 14), tone: TONES[h.wd.tn] ? h.wd.tn : "white", small: h.wd.tn === "faint" || h.wd.tn === "grey", anchor,
-          x: clamp(at[0], 0.04, 0.96), y: clamp(at[1], 0.2, 0.8), alpha: clamp(Math.min(age / 0.08, (WORD_SECONDS - age) / 0.25), 0, 1), lift: -22 * Math.min(1, age / 0.7) };
-      }
+    // One thing in words at a time, whatever a phone sends (one from before "One word at a time" sent several): his punch, the big
+    // words, where to hit him, the counter, what just happened, the rest.
+    const on = (entry, words) => entry && typeof entry === "object" && entry[words], place = PLACES.say[w.mode], wide = place[2];
+    const age = on(h.wd, "w") ? (c - Number(h.wd.at)) / 1000 : -1, covered = phase === "paused" || phase === "notSeen";
+    const one = on(h.tl, "w") ? "tell" : on(h.bn, "t") && !covered ? "banner" : h.ln && h.go === 1 ? "line" : on(h.ct, "w") && Number(h.ct.at) > c ? "counter" : age >= 0 && age < WORD_SECONDS ? "word" : h.ln ? "line" : "";
+    if (one === "tell") view.tell = { id: Number(h.tl.at) || 0, word: text(h.tl.w, 12), answer: h.tl.a === "duck" ? "duck" : "slip", left: left(h.tl), size: fit(text(h.tl.w, 12), MOST.tell, wide - PLATE, ARROW) };
+    if (one === "counter") view.counter = { id: Number(h.ct.at) || 0, word: text(h.ct.w, 12), left: left(h.ct), size: fit(text(h.ct.w, 12), MOST.counter, wide - PLATE, ARROW) };
+    if (one === "word") {
+      const small = h.wd.tn === "faint" || h.wd.tn === "grey", said = text(h.wd.w, 14);
+      view.word = { id: Number(h.wd.at) || 0, text: said, tone: TONES[h.wd.tn] ? h.wd.tn : "white", size: fit(said, small ? MOST.small : MOST.word, wide),
+        alpha: clamp(Math.min(age / 0.08, (WORD_SECONDS - age) / 0.25), 0, 1), lift: -12 * Math.min(1, age / 0.7) };
+    }
+    if (one === "banner") {
+      const kind = ["ready", "go", "over"].includes(h.bn.k) ? h.bn.k : "over", title = text(h.bn.t, 24), middle = kind === "over" && h.bn.mi === 1;
+      view.banner = { kind, eyebrow: kind === "ready" ? text(h.bn.e, 40).split(" · ").pop() : "", title, sub: kind === "ready" ? text(h.bn.s, 24) : "", tone: TONES[h.bn.tn] ? h.bn.tn : kind === "go" ? "lime" : "white",
+        middle, size: middle ? fit(title, MOST.end, PLACES.end[2]) : fit(title, MOST[kind], wide) };
+    }
+    if (one === "line") {
+      // Advice in two lines, how things are and what to do about it; where to hit him in one, big.
+      const said = text(h.ln, 48), stop = h.go === 1 ? -1 : said.search(/[.!]/), two = stop > 0 && stop + 1 < said.length;
+      const what = two ? said.slice(stop + 1).trim() : said, why = two ? said.slice(0, stop) + (said[stop] === "!" ? "!" : "") : "";
+      view.line = { text: what, why, tone: Number(h.tn) > 0 ? "lime" : Number(h.tn) < 0 ? "red" : "white", go: h.go === 1, size: fit(what, h.go === 1 ? MOST.gap : MOST.hint, wide - PLATE), whySize: why ? fit(why, MOST.why, wide - PLATE) : 0 };
     }
     if (h.cn && typeof h.cn === "object") {
       const number = whole(h.cn.n), who = h.cn.who === "p" ? "player" : "rival", rising = h.cn.up === 1;
-      view.count = { number, text: number > 0 ? String(number) : text(h.cn.dn || "DOWN!", 12), who, rising, title: text(h.cn.w, 28),
+      // The numerals go in the middle, over whoever is on the canvas; "Down!" as he falls and "Back up" as he rises beside him.
+      view.count = { number, text: number > 0 ? String(number) : text(h.cn.dn || "DOWN!", 12), who, rising, middle: number > 0 && !rising, title: text(h.cn.w, 28),
         punches: whole(h.cn.pu), needs: clamp(whole(h.cn.of), 0, 16), showRise: who === "player" && !rising && whole(h.cn.of) > 0 };
-      // "Down!" waits until he has gone down: while his head is still up in the picture (the punch, the buckle, the
-      // fall) nothing is written over it.
-      if (number === 0 && who === "rival" && frame && frame.head && onScreen(frame.head, frame, width, height)[1] < height * 0.56) view.count.wait = true;
+      // (Beside the title: the punches to get up, a pip each, and their number, three letters or so.)
+      const pips = view.count.showRise && view.count.middle ? view.count.needs * 17 : 0;
+      view.count.titleSize = fit(view.count.title, view.count.middle ? MOST.rule : rising ? MOST.hint : MOST.why, (view.count.middle ? PLACES.middle[2] - 56 : wide - PLATE) - pips, view.count.showRise ? 3.2 : 0);
     }
-    if (h.bn && typeof h.bn === "object" && h.bn.t && phase !== "paused" && phase !== "notSeen") {
-      view.banner = { kind: ["ready", "go", "over"].includes(h.bn.k) ? h.bn.k : "over", eyebrow: text(h.bn.e, 40), title: text(h.bn.t, 24), sub: text(h.bn.s, 24), tone: TONES[h.bn.tn] ? h.bn.tn : h.bn.k === "go" ? "lime" : "white" };
-    }
-    if (h.ln && !view.banner) view.line = { text: text(h.ln, 48), tone: Number(h.tn) > 0 ? "lime" : Number(h.tn) < 0 ? "red" : "white" };
     if (h.cv && typeof h.cv === "object" && h.cv.t) view.cover = { kind: h.cv.k === "lost" ? "lost" : "paused", title: text(h.cv.t, 60) };
     if (h.rs && typeof h.rs === "object") {
       const stats = Array.isArray(h.rs.st) ? h.rs.st.filter((s) => Array.isArray(s) && s.length >= 2).slice(0, 4).map((s) => ({ value: String(s[0]), name: text(s[1], 16), tone: TONES[s[2]] ? s[2] : "white" })) : [];
@@ -817,7 +825,7 @@
     return !!weak && lastTickGap >= STALLED.gap && sinceTick < STALLED.after;
   }
 
-  return { VERSION, LETTERS, SPRITE_FIELDS, STAGE, DARK, DELAY, MAX_BLEND_GAP, WORD_SECONDS, TONES, PLANS, LAYER_MOST,
+  return { VERSION, LETTERS, SPRITE_FIELDS, STAGE, DARK, DELAY, MAX_BLEND_GAP, WORD_SECONDS, PLACES, TONES, PLANS, LAYER_MOST,
     decodeOp, decodeFrame, opShape, blendFrames, percentile, createPlayout, noise, particles, onScreen, paint, stillFrame,
     matchWords, hudView, readyView, resultView, clockText, memoryPlan, frameKey, frameFile, plateFile, loadOrder, platesOf, coming, createHeld, decodedMB, arrivalStalled };
 });
