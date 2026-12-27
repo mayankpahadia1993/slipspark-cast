@@ -67,6 +67,15 @@
     // A shadow is of what comes next.
     ops.forEach((op, i) => { if (op.k === "s" && ops[i + 1] && ops[i + 1].k === "f") op.of = ops[i + 1].who; });
     const plate = ops.find((op) => op.k === "p");
+    const kit = message.outfit;
+    // Fixed indices only. Ignore the entire optional layer on an incompatible packet.
+    if (Array.isArray(kit) && kit.length === 6 &&
+        [52,7,6,4,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max)) {
+      for (const op of ops) {
+        if (op.k === "f" && /^Penalty(Kicker|OwnKeeper)/.test(op.sheet)) op.outfit = kit;
+        if (plate && plate.name === "PenaltyGoal" && kit[3] && (op.k === "t" || op.k === "b" || op.name === "PenaltyGoalNet")) op.outfit = kit;
+      }
+    }
     return {
       n: number(message.n) || 0, s: message.s, o: [], h: message.h && typeof message.h === "object" ? message.h : undefined, skipped,
       scene: { plate: plate ? plate.name : null, camera: { x: c[0] / 100, y: c[1] / 100, scale: c[2] / 100000 }, ops }
@@ -232,28 +241,68 @@
       fill.addColorStop(0, "rgba(5,13,26,0)"); fill.addColorStop(0.55, "rgba(5,13,26,0)"); fill.addColorStop(1, "rgba(5,13,26,0.5)");
       return fill;
     });
-    return { shadow, light, dusk };
+    return { shadow, light, dusk, make };
   }
 
   // Draw only after base animation and optional art have both loaded. Missing or unknown
   // looks always fall back to the normal figure in its original mover transform.
   function dressed(ctx, op, pictures, original) {
     const art = pictures.manifest.people, atlas = art && pictures.sheet("PenaltyPeople");
-    if (!atlas || !art.players[op.look >> 3]) return false;
+    if (!atlas) return false;
     const player = art.players[op.look >> 3], cell = art.cells[op.sheet + "#" + op.frame];
     if (!cell || !player) return false;
-    const alt = player[0] && (op.sheet !== "PenaltyKickerJoy" || op.frame >= 6);
-    const pose = (alt && art.special[op.sheet]) || cell, head = pose.head;
+    const woman = op.look !== undefined && player[0];
+    const alt = woman && (op.sheet !== "PenaltyKickerJoy" || op.frame >= 6);
+    const outfit = op.outfit;
+    const move = outfit && outfit[4] && op.sheet === "PenaltyKickerJoy" && op.frame >= 4;
+    const pose = (move && art.special[(woman ? "w":"m")+outfit[4]]) || (alt && art.special[op.sheet]) || cell, head = pose.head;
     const u = atlas.width / art.size[0], v = atlas.height / art.size[1], alpha = ctx.globalAlpha;
     function layer(a,x,y,s) {
       ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x+a[4]*s,y+a[5]*s,a[6]*s,a[7]*s);
     }
     if (pose.body) layer(pose.body,0,0,1); else original();
+    if (outfit && pose.gear) {
+      const [kit,boots,gloves] = outfit;
+      const cloth = (key, tint) => {
+        const a = pose.gear[key];
+        if (!a) return;
+        if (!tint) { layer(a,0,0,1); return; }
+        const b = pictures.brushes;
+        if (!b || !b.make) return;
+        const w = Math.ceil(a[2]*u), h = Math.ceil(a[3]*v);
+        const tile = b.fabric || (b.fabric=b.make(1,1));
+        if (tile.width < w) tile.width=w;
+        if (tile.height < h) tile.height=h;
+        const c=tile.getContext("2d");
+        c.clearRect(0,0,w,h);
+        const stamp=()=>c.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,0,0,w,h);
+        c.save(); stamp(); c.globalCompositeOperation="multiply";
+        c.fillStyle=tint; c.fillRect(0,0,w,h);
+        c.globalCompositeOperation="destination-in"; stamp(); c.restore();
+        ctx.drawImage(tile,0,0,w,h,a[4],a[5],a[6],a[7]);
+      };
+      if (kit >= 5 && art.colors[kit-5]) {
+        const colors=art.colors[kit-5][op.sheet.startsWith("PenaltyOwnKeeper") ? 1:0];
+        colors.forEach((tint,i)=>cloth("c"+i,tint));
+      } else if (kit) cloth("k"+kit);
+      if (boots) cloth("b"+boots);
+      if (gloves) cloth("g"+gloves);
+    }
+    if (op.look === undefined) return true;
     const d = player[1] - pose.normal;
     ctx.globalAlpha = alpha * share(Math.abs(d) / (d > 0 ? 2.22 - pose.normal : pose.normal - 0.91));
     layer(d > 0 ? pose.light : pose.dark,0,0,1);
     ctx.globalAlpha = alpha;
     layer(art.hair[op.look % 8],head[0],head[1],head[2]);
+    return true;
+  }
+
+  function effect(ctx,pictures,op,frame,x,y,w,h) {
+    const art=pictures.manifest.people, atlas=art && art.effects && pictures.sheet("PenaltyPeople");
+    if (!atlas) return false;
+    const a=art.effects[op.outfit[3]-1][frame];
+    const u=atlas.width/art.size[0],v=atlas.height/art.size[1];
+    ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x,y,w,h);
     return true;
   }
 
@@ -263,7 +312,8 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (!pictures.brushes) { ctx.fillStyle = "rgb(230,235,242)"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); return; }
     ctx.drawImage(pictures.brushes.light, x - r, y - r, r * 2, r * 2);
-    ctx.fillStyle = op.gear || "rgba(23,28,38,0.92)";
+    if(op.outfit) effect(ctx,pictures,op,14,x-r,y-r,2*r,2*r);
+    ctx.fillStyle = op.outfit && op.outfit[3]===4 ? "#ffdb91" : op.gear || "rgba(23,28,38,0.92)";
     ctx.beginPath();
     const size = 0.36;
     for (const patch of patches(op.roll, op.axis)) {
@@ -306,6 +356,10 @@
           if (!layer) { missing.push(op.name); break; }
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = share(op.alpha);
           ctx.drawImage(layer.image, 0, 0, layer.width, layer.height, op.x * k + X, op.y * k + Y, op.w * k, op.h * k);
+          if (op.outfit && op.outfit[5]>=0) {
+            ctx.globalAlpha=1;
+            effect(ctx,pictures,op,op.outfit[5]+2,op.x*k+X,op.y*k+Y,op.w*k,op.h*k);
+          }
           break;
         }
         case "g": {
@@ -329,11 +383,19 @@
           ctx.globalAlpha = share(op.alpha);
           ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k + X, m[5] * k + Y);
           const original = () => ctx.drawImage(sheet.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4], cut[5], cut[6], cut[7]);
-          if (op.look === undefined || !dressed(ctx, op, pictures, original)) original();
+          if ((op.look === undefined && !op.outfit) || !dressed(ctx, op, pictures, original)) original();
           break;
         }
         case "t":
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.lineCap = "round";
+          if (op.outfit && op.outfit[5]!==-2) {
+            const s=op.width*k/25.5;
+            ctx.save(); ctx.translate(op.x1*k+X,op.y1*k+Y);
+            ctx.rotate(Math.atan2(op.y0-op.y1,op.x0-op.x1));
+            const active=effect(ctx,pictures,op,Math.floor(Math.abs(op.x1+op.y1)/8)%2,-96*s,-96*s,286*s,192*s);
+            ctx.restore();
+            if(active)break;
+          }
           for (const [wide, part] of [[1, 0.45], [0.6, 0.7]]) {
             ctx.strokeStyle = rgba([255, 255, 255], (op.alpha * part).toFixed(4));
             ctx.lineWidth = op.width * wide * k;

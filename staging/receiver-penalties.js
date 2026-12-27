@@ -523,7 +523,7 @@
           if (view !== "match") setView({ v: "match" });
           const decoded = core.decodeFrame(message);
           if (!decoded) return;
-          if (Number.isInteger(message.look) && message.look >= 0 && message.look < 128) loadPeople();
+          if ((Number.isInteger(message.look) && message.look >= 0 && message.look < 128) || (Array.isArray(message.outfit) && message.outfit.length === 6)) loadPeople();
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
