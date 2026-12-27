@@ -1499,7 +1499,7 @@
         .then(readAtlases).catch(() => {});
       // Receiver 65: the rehearsal's recorded ball (~26 KB on the wire), never in the hello's way.
       loadRehearsal();
-      return Promise.all([pictures, atlases, openKept()]);
+      return { pictures, all: Promise.all([pictures, atlases, openKept()]) };
     }
 
     // MARK: The receiver's own pictures kept on the TV (receiver 77)
@@ -5014,13 +5014,22 @@
     // stadium. A slow TV on a crowded Wi-Fi must not spend that on its fonts
     // or its cache: each gets at most a couple of seconds before the answer.
     const atMost = (promise, ms) => Promise.race([promise, new Promise((ok) => window.setTimeout(ok, ms))]);
-    const bundledLoaded = loadBundled();
+    const { pictures: manifestLoaded, all: bundledLoaded } = loadBundled();
     Promise.all([atMost(bundledLoaded, 4000), atMost(openCache(), 2000), atMost(fontsReady, 1500)]).then(() => {
       readyToAnswer = true;
       if (pendingHello) { pendingHello = false; answerHello(); }
       // Receiver 60: the pictures start loading as soon as the page is up,
       // before any phone says hello (a cast's launch is 1–2 s before it).
       else if (!options.noPreload) preloadBundled();
+      // A slow manifest can lose the four-second race above. The empty
+      // queue drained, but the phone already got its one ready reply. When
+      // the files arrive, preload for the current sender without another
+      // hello. A court or a stopped receiver must keep the stadium unloaded.
+      if (!bundled.size) manifestLoaded.then(() => {
+        if (!bundled.size || released || setAside || selectedGame === "pickleball") return;
+        if (hasHello) preloadBundled(helloKit, helloGround, helloViews);
+        else if (!options.noPreload) preloadBundled();
+      });
     });
     window.requestAnimationFrame(frameLoop);
     // A browser's page (a test's pretend page has no PerformanceObserver and no end).

@@ -258,6 +258,12 @@ body[data-scene="on"] .rally-loading[aria-hidden="true"][hidden], .rally-loading
 body[data-scene-dongle="1"] .hud-cards { contain: layout; }
 body[data-scene-dongle="1"] .hud-cards[hidden] { display: block !important; visibility: hidden; }
 body[data-scene-dongle="1"] .hud-cue[hidden] { display: flex !important; visibility: hidden; }
+/* An empty flex item has no line box. Shape the three font sizes while
+   the card is hidden, before the first pan. Never supply visible text. */
+body[data-scene-dongle="1"] .hud-cue[hidden] > :empty::before {
+  content: "RallyCade";
+  visibility: hidden;
+}
 .hud-cue strong { font-size: 29px; font-weight: 900; }
 .hud-cue b { font-size: 19px; font-weight: 700; }
 .hud-cue span { font-size: 17px; font-weight: 500; color: rgba(252, 245, 222, .78); }

@@ -1,20 +1,31 @@
 {
   "environment": "staging",
-  "commit": "19ebd293107a29e86f6648604c1c5ece65c243d4",
-  "subject": "Pin RallyCade 3.1.20 for internal builds 27841 and 27841",
-  "receiverTree": "ea080a1cf107ae80da9f2d0050bb010077e356ad",
-  "revision": 175,
-  "deployedAt": "2026-12-26T23:50:03Z",
+  "commit": "8e6cfb8c8f2f0b5227b758ecf5f73f104f3489f6",
+  "subject": "Pin RallyCade 3.1.20 for internal builds 27842 and 27842",
+  "receiverTree": "304f453e49b1933a6a5b2e2388d43574e5a6975d",
+  "revision": 177,
+  "deployedAt": "2026-12-27T02:54:39Z",
   "previous": {
-    "tree": "03cea65de26a7879df269ce93420b08961967b3c",
+    "tree": "ea080a1cf107ae80da9f2d0050bb010077e356ad",
     "changed": [
       "index.html",
       "receiver-boxing.js",
       "receiver-pickleball.js",
-      "receiver-scene.js"
+      "receiver-scene.js",
+      "receiver.css"
     ]
   },
   "earlier": [
+    {
+      "tree": "03cea65de26a7879df269ce93420b08961967b3c",
+      "changed": [
+        "index.html",
+        "receiver-boxing.js",
+        "receiver-pickleball.js",
+        "receiver-scene.js",
+        "receiver.css"
+      ]
+    },
     {
       "tree": "1fa3dcffe6a70938ffc3cb0ebbf88c7b137d729c",
       "changed": [
@@ -23,7 +34,8 @@
         "receiver-boxing.js",
         "receiver-game.js",
         "receiver-pickleball.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver.css"
       ]
     },
     {
@@ -34,7 +46,8 @@
         "receiver-boxing.js",
         "receiver-game.js",
         "receiver-pickleball.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver.css"
       ]
     },
     {
@@ -103,82 +116,6 @@
         "receiver-core.js",
         "receiver-game-core.js",
         "receiver-game.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js",
-        "receiver.css",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "72c82e5c31c8d5969a761956246c30875b74ee31",
-      "changed": [
-        "README.md",
-        "badminton/BadmintonBack.webp",
-        "badminton/BadmintonBackhand.webp",
-        "badminton/BadmintonClear.webp",
-        "badminton/BadmintonCourt.webp",
-        "badminton/BadmintonDrive.webp",
-        "badminton/BadmintonNet.webp",
-        "badminton/BadmintonNetLayer.webp",
-        "badminton/BadmintonOpponentBack.webp",
-        "badminton/BadmintonOpponentBackhand.webp",
-        "badminton/BadmintonOpponentClear.webp",
-        "badminton/BadmintonOpponentDrive.webp",
-        "badminton/BadmintonOpponentNet.webp",
-        "badminton/BadmintonOpponentReact.webp",
-        "badminton/BadmintonOpponentReady.webp",
-        "badminton/BadmintonOpponentRun.webp",
-        "badminton/BadmintonOpponentServe.webp",
-        "badminton/BadmintonOpponentShuffle.webp",
-        "badminton/BadmintonOpponentSmash.webp",
-        "badminton/BadmintonReact.webp",
-        "badminton/BadmintonReady.webp",
-        "badminton/BadmintonRun.webp",
-        "badminton/BadmintonServe.webp",
-        "badminton/BadmintonShuffle.webp",
-        "badminton/BadmintonShuttle.webp",
-        "badminton/BadmintonSmash.webp",
-        "badminton/manifest.json",
-        "badminton/small/BadmintonBack.webp",
-        "badminton/small/BadmintonBackhand.webp",
-        "badminton/small/BadmintonClear.webp",
-        "badminton/small/BadmintonCourt.webp",
-        "badminton/small/BadmintonDrive.webp",
-        "badminton/small/BadmintonNet.webp",
-        "badminton/small/BadmintonNetLayer.webp",
-        "badminton/small/BadmintonOpponentBack.webp",
-        "badminton/small/BadmintonOpponentBackhand.webp",
-        "badminton/small/BadmintonOpponentClear.webp",
-        "badminton/small/BadmintonOpponentDrive.webp",
-        "badminton/small/BadmintonOpponentNet.webp",
-        "badminton/small/BadmintonOpponentReact.webp",
-        "badminton/small/BadmintonOpponentReady.webp",
-        "badminton/small/BadmintonOpponentRun.webp",
-        "badminton/small/BadmintonOpponentServe.webp",
-        "badminton/small/BadmintonOpponentShuffle.webp",
-        "badminton/small/BadmintonOpponentSmash.webp",
-        "badminton/small/BadmintonReact.webp",
-        "badminton/small/BadmintonReady.webp",
-        "badminton/small/BadmintonRun.webp",
-        "badminton/small/BadmintonServe.webp",
-        "badminton/small/BadmintonShuffle.webp",
-        "badminton/small/BadmintonShuttle.webp",
-        "badminton/small/BadmintonSmash.webp",
-        "batting-guard/ready-masks.bin",
-        "index.html",
-        "penalties/PenaltyKeeperStep.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyKeeperStep.webp",
-        "receiver-badminton-core.js",
-        "receiver-badminton.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-game-core.js",
-        "receiver-game.js",
-        "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
