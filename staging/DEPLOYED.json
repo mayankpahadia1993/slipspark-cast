@@ -1,24 +1,44 @@
 {
   "environment": "staging",
-  "commit": "2fbd50f77a1c57cbc0f62b95b069bae1009c356d",
-  "subject": "Pin RallyCade 3.1.20 for internal builds 27843 and 27843",
-  "receiverTree": "9da36a67ae7420f0ffa55b286d83310713479c80",
+  "commit": "849f7b2549872b89c9b1f4c164ebe44e6ca7c904",
+  "subject": "Pin RallyCade 3.1.20 for internal builds 27844 and 27844",
+  "receiverTree": "73cbbccd0aa7a26984bd66f0f805fefb13324c1a",
   "revision": 178,
-  "deployedAt": "2026-12-27T04:55:41Z",
+  "deployedAt": "2026-12-27T07:37:41Z",
   "previous": {
-    "tree": "304f453e49b1933a6a5b2e2388d43574e5a6975d",
+    "tree": "9da36a67ae7420f0ffa55b286d83310713479c80",
     "changed": [
-      "index.html",
-      "receiver-boxing.js",
-      "receiver-pickleball.js"
+      "penalties/PenaltyPeople.webp",
+      "penalties/manifest.json",
+      "penalties/small/PenaltyPeople.webp",
+      "receiver-penalties-core.js",
+      "receiver-penalties.js"
     ]
   },
   "earlier": [
     {
+      "tree": "304f453e49b1933a6a5b2e2388d43574e5a6975d",
+      "changed": [
+        "index.html",
+        "penalties/PenaltyPeople.webp",
+        "penalties/manifest.json",
+        "penalties/small/PenaltyPeople.webp",
+        "receiver-boxing.js",
+        "receiver-penalties-core.js",
+        "receiver-penalties.js",
+        "receiver-pickleball.js"
+      ]
+    },
+    {
       "tree": "ea080a1cf107ae80da9f2d0050bb010077e356ad",
       "changed": [
         "index.html",
+        "penalties/PenaltyPeople.webp",
+        "penalties/manifest.json",
+        "penalties/small/PenaltyPeople.webp",
         "receiver-boxing.js",
+        "receiver-penalties-core.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver.css"
@@ -28,7 +48,12 @@
       "tree": "03cea65de26a7879df269ce93420b08961967b3c",
       "changed": [
         "index.html",
+        "penalties/PenaltyPeople.webp",
+        "penalties/manifest.json",
+        "penalties/small/PenaltyPeople.webp",
         "receiver-boxing.js",
+        "receiver-penalties-core.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver.css"
@@ -39,20 +64,13 @@
       "changed": [
         "README.md",
         "index.html",
+        "penalties/PenaltyPeople.webp",
+        "penalties/manifest.json",
+        "penalties/small/PenaltyPeople.webp",
         "receiver-boxing.js",
         "receiver-game.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver.css"
-      ]
-    },
-    {
-      "tree": "261a17e7c0231a0beecb5955e8a84d20e20ad431",
-      "changed": [
-        "README.md",
-        "index.html",
-        "receiver-boxing.js",
-        "receiver-game.js",
+        "receiver-penalties-core.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver.css"

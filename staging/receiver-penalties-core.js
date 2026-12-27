@@ -61,6 +61,9 @@
     // Optional sender finish. Older phones and unknown finishes keep the default ball.
     const gear = message.gear === "ember" ? "#F2653B" : message.gear === "tide" ? "#18BFA8" : null;
     if (gear) for (const op of ops) if (op.k === "b") op.gear = gear;
+    if (Number.isInteger(message.look) && message.look >= 0 && message.look < 128) {
+      for (const op of ops) if (op.k === "f" && /^Penalty(Kicker|OwnKeeper)/.test(op.sheet)) op.look = message.look;
+    }
     // A shadow is of what comes next.
     ops.forEach((op, i) => { if (op.k === "s" && ops[i + 1] && ops[i + 1].k === "f") op.of = ops[i + 1].who; });
     const plate = ops.find((op) => op.k === "p");
@@ -232,6 +235,28 @@
     return { shadow, light, dusk };
   }
 
+  // Draw only after base animation and optional art have both loaded. Missing or unknown
+  // looks always fall back to the normal figure in its original mover transform.
+  function dressed(ctx, op, pictures, original) {
+    const art = pictures.manifest.people, atlas = art && pictures.sheet("PenaltyPeople");
+    if (!atlas || !art.players[op.look >> 3]) return false;
+    const player = art.players[op.look >> 3], cell = art.cells[op.sheet + "#" + op.frame];
+    if (!cell || !player) return false;
+    const alt = player[0] && (op.sheet !== "PenaltyKickerJoy" || op.frame >= 6);
+    const pose = (alt && art.special[op.sheet]) || cell, head = pose.head;
+    const u = atlas.width / art.size[0], v = atlas.height / art.size[1], alpha = ctx.globalAlpha;
+    function layer(a,x,y,s) {
+      ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x+a[4]*s,y+a[5]*s,a[6]*s,a[7]*s);
+    }
+    if (pose.body) layer(pose.body,0,0,1); else original();
+    const d = player[1] - pose.normal;
+    ctx.globalAlpha = alpha * share(Math.abs(d) / (d > 0 ? 2.22 - pose.normal : pose.normal - 0.91));
+    layer(d > 0 ? pose.light : pose.dark,0,0,1);
+    ctx.globalAlpha = alpha;
+    layer(art.hair[op.look % 8],head[0],head[1],head[2]);
+    return true;
+  }
+
   function paintBall(ctx, op, k, X, Y, pictures) {
     const x = op.x * k + X, y = op.y * k + Y, r = op.r * k;
     if (!(r > 0)) return;
@@ -303,7 +328,8 @@
           const r = sheet.width / manifest.sheets[op.sheet][set][0], m = op.m;
           ctx.globalAlpha = share(op.alpha);
           ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k + X, m[5] * k + Y);
-          ctx.drawImage(sheet.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4], cut[5], cut[6], cut[7]);
+          const original = () => ctx.drawImage(sheet.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4], cut[5], cut[6], cut[7]);
+          if (op.look === undefined || !dressed(ctx, op, pictures, original)) original();
           break;
         }
         case "t":
@@ -384,6 +410,13 @@
     return Number(d.canvas) > 1280 ? { name: "tv", set: "full", resize: 1 } : { name: "dongle", set: "small", resize: 1 };
   }
 
+  // Packed TVs have the compact texture. It is small enough for decoders that cannot resize.
+  function peopleFile(manifest, plan) {
+    if (!manifest.people || !manifest.people.smallSize) return null;
+    const [width, height] = plan.set === "small" ? manifest.people.smallSize : manifest.people.size;
+    return { key: "PenaltyPeople", url: manifest.sets[plan.set].folder + "PenaltyPeople.webp", width, height };
+  }
+
   // Every file of a plan, what a shootout opens with first: [{key, url, width, height}] (the size it is decoded at).
   function files(manifest, plan) {
     const folder = manifest.sets[plan.set].folder, out = [];
@@ -406,5 +439,5 @@
     return current;
   }
 
-  return { VERSION, LETTERS, STAGE, DARK, JUMP, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, frameOf, inHands, gameAfter };
+  return { VERSION, LETTERS, STAGE, DARK, JUMP, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
 });

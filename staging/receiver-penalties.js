@@ -232,7 +232,24 @@
       stop();
       letGo();
     }
+    // Optional. Old senders keep the original 37-image plan. Never delay the pitch
+    // or stall the match if a deployed TV is missing the appearance sheet.
+    let askedForPeople = false;
+    function loadPeople() {
+      if (askedForPeople || !manifest || !manifest.people || !plan || !wanted) return;
+      const mine = epoch, spec = core.peopleFile && core.peopleFile(manifest, plan);
+      if (!spec) return;
+      askedForPeople = true;
+      get(spec.url, "blob", 1).then(blob => mine === epoch ? decode(blob,spec) : null).then(picture => {
+        if (!picture) return;
+        if (mine !== epoch) { close(picture); return; }
+        held.set(spec.key,picture);
+        heldBytes += picture.width * picture.height * 4;
+        lastKey = ""; stillKey = "";
+      }).catch(error => { if (mine === epoch) report("people", error); });
+    }
     function letGo() {
+      askedForPeople = false;
       epoch += 1;
       held.forEach(close);
       held.clear();
@@ -506,6 +523,7 @@
           if (view !== "match") setView({ v: "match" });
           const decoded = core.decodeFrame(message);
           if (!decoded) return;
+          if (Number.isInteger(message.look) && message.look >= 0 && message.look < 128) loadPeople();
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
