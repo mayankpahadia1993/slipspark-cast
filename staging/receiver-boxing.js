@@ -25,7 +25,7 @@
   const sceneCore = window.RallycadeSceneCore;
   // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
   const tvGame = window.RallycadeTVGame;
-  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 179;
+  const RECEIVER_VERSION = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 180;
 
   const ICONS = {
     duck: '<svg viewBox="0 0 24 24"><path d="M12 3v15M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -585,7 +585,8 @@
       if (stats.lastDraw !== null) stats.draws.push(local - stats.lastDraw);
       stats.lastDraw = local;
       stats.stale = shown.stale; stats.queue = shown.ahead;
-      if (!drawn && !missing.plate && !persons && frame === shown.frame) {
+      const missingArt = starting && starting.wait ? missing.sprites.length : persons;
+      if (!drawn && !missing.plate && !missingArt && frame === shown.frame) {
         drawn = true; applyView();
         if (debug && matchAt !== null) send({ t: "shown", ms: Math.round(now() - matchAt) });
       }
@@ -822,50 +823,45 @@
       if (view !== "off") { sizeCanvas(); paintStill(); }
     }
 
-    // A round's start: held under the ready card until its plate and its first frame's people can be drawn, then `go`
-    // once its frames follow each other closely (or after `START.steadyCap`), never longer than `START.cap`.
-    const START = { cap: 3500, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+    // Keep the opening under the cover until the TV is drawing current pictures.
+    // The first packet alone cannot establish its own age. Wait for a clock sync.
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000;
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
       const since = t - s.at;
-      if (!drawn) {
-        // Never held longer than the cap: what there is shows (a person still missing keeps the card a moment more).
-        if (since >= START.cap && lastKey) { drawn = true; applyView(); }
-        else {
-          if (since >= START.cap) cover(false);
-          return;
-        }
-      }
-      if (s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
-      if (drew) { if (s.last !== null) s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0; s.last = t; }
-      if (s.steady >= START.steadyFrames || since - s.shown >= START.steadyCap || since >= START.cap) {
-        starting = null;
-        cover(false);
-        send({ t: "go", ms: Math.round(since), why: s.steady >= START.steadyFrames ? "steady" : "cap", shown: Math.round(s.shown), held: heldNow().mb });
-      }
+      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+      const age = playout.synced && stats.stale >= 0 ? stats.stale + (now() - t) : Infinity;
+      const { steady, settled, expired } = tvGame.opening(s, t, drawn, drew, age);
+      if (expired && !drawn && lastKey) { drawn = true; applyView(); }
+      if (!steady && !settled && !expired) return;
+      starting = null;
+      cover(false);
+      send({ t: "go", ms: Math.round(since), why: steady || (s.wait && settled) ? "steady" : "cap",
+        shown: s.shown === null ? null : Math.round(s.shown), held: heldNow().mb });
     }
     function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; cold = 0; layers = 0; }
 
     function cover(waiting) {
       if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("boxing", waiting);
     }
+    let rejoining = false;
     function setView(message) {
       const next = ["off", "ready", "match", "result"].includes(message.v) ? message.v : "off";
-      if (next !== "match") cover(false);
-      else if (view !== "match" && !options.manualClock && message.wait !== 0) cover(true);
+      const began = next === "match" && (view !== "match" || rejoining);
+      rejoining = false;
+      if (next !== "match" || message.wait === 0) cover(false);
+      else if (began && !options.manualClock) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
       if (message.mode === "fight" || message.mode === "shadow") mode = message.mode;
       if (message.match) words = core.matchWords(message.match, mode);
-      const began = next === "match" && view !== "match";
       if (began) {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
         drawn = false; lastKey = ""; lastPersons = null; aheadKey = "";
         Object.keys(shown).forEach((key) => { delete shown[key]; });
         matchAt = now(); shownAt = null;
-        starting = { at: matchAt, shown: null, steady: 0, last: null };
+        starting = tvGame.starting(matchAt, message.wait === 1);
       } else if (next !== "match") { starting = null; shownAt = null; }
       // Boxing off, its canvas lets its pixels go (made again at the next draw).
       if (next === "off" && view !== "off" && canvas && canvas.width) { canvas.width = 0; canvas.height = 0; canvasPx = 0; lastKey = ""; stillKey = ""; }
@@ -983,6 +979,9 @@
 
     // The phone left: the last frame stays a while with a chip, then the overlay goes (as the other games').
     function senderLeft(graceMs) {
+      starting = null;
+      rejoining = true;
+      clockOffset = null;
       cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }

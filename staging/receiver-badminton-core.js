@@ -10,6 +10,7 @@
   // of iOS BadmintonPainter, over what every new game shares (receiver-game-core.js). Everything is in the pixels of a
   // 1280 x 720 screen: the court doesn't move, and where it lies is in the frame.
   const VERSION = 1;
+  const looks = typeof module === "object" && module.exports ? require("./receiver-badminton-looks.js") : typeof window !== "undefined" && window.BadmintonLooks;
   const LETTERS = "psfntumqv";
   const { STAGE, DARK, number, text, lerp, share, people, rgba } = game;
   const WHITE = [255, 255, 255], GOLD = [255, 194, 82];
@@ -55,7 +56,9 @@
       else if (ops[i].k !== "s") whose = null;
       else if (!ops[i].of) ops[i].of = whose || "shuttle";
     }
-    return { n: frame.n, s: frame.s, o: [], h: frame.h, skipped: frame.skipped, scene: { ops } };
+    const scene = { ops };
+    if (looks && looks.valid(message.wear)) scene.wear = message.wear;
+    return { n: frame.n, s: frame.s, o: [], h: frame.h, skipped: frame.skipped, scene };
   }
 
   // MARK: Between two frames
@@ -104,7 +107,7 @@
       // The ring to step to, and the one that closes on it: another shuttle's is somewhere else.
       else ops.push(match && far(op, match) <= JUMP / 2 ? mix(op, match, op.k === "q" ? ["x", "y", "across", "up", "alpha", "width"] : ["x", "y", "across", "up", "width"]) : op);
     }
-    return { ops };
+    return base.wear ? { ops, wear: base.wear } : { ops };
   }
 
   const sceneAt = (playout, local, manifest) => game.sceneAt(playout, local, manifest, blend);
@@ -131,6 +134,8 @@
   // {image, width, height} or null, {manifest, set} and {brushes}. What had no picture is returned, by name.
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = width / STAGE.width, manifest = pictures.manifest || {}, set = pictures.set;
+    const extra = scene.wear && pictures.appearance && pictures.appearance();
+    const outfit = extra && looks && looks.make(scene.wear,extra.art,extra.image);
     const flat = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; };
     // An ellipse on the floor.
     const ring = (op) => { ctx.beginPath(); ctx.ellipse(op.x * k, op.y * k, Math.max(0.1, op.across * k), Math.max(0.1, op.up * k), 0, 0, Math.PI * 2); };
@@ -153,12 +158,18 @@
           flat(); ctx.globalAlpha = share(op.alpha);
           ctx.drawImage(pictures.brushes.shadow, (op.x - op.across) * k, (op.y - op.up) * k, op.across * 2 * k, op.up * 2 * k);
           break;
-        case "f": { const lacks = game.paintFigure(ctx, op, pictures, k, 0, 0); if (lacks) missing.push(lacks); break; }
+        case "f": {
+          const lacks = game.paintFigure(ctx, op, pictures, k, 0, 0);
+          if (lacks) missing.push(lacks);
+          else if (outfit && op.who === "near" && op.alpha > 0.01) outfit.player(ctx,op.sheet,op.frame);
+          break;
+        }
         case "t": {
           const dx = (op.x1 - op.x0) * k, dy = (op.y1 - op.y0) * k, long = Math.hypot(dx, dy);
           if (!(long > 1) || !(op.alpha > 0.01) || !pictures.brushes) break;
           ctx.globalAlpha = share(op.alpha);
           ctx.setTransform(dx / long, dy / long, -dy / long, dx / long, op.x0 * k, op.y0 * k);
+          if (outfit && outfit.trail(ctx,long,op.half*k/0.75)) break;
           ctx.drawImage(pictures.brushes.streak, 0, 0, STREAK.width, STREAK.height, 0, -op.half * k, long, op.half * 2 * k);
           break;
         }
@@ -168,6 +179,7 @@
           const r = picture.width / spec[set][0], cork = spec.views[op.view].cork, c = Math.cos(op.turn) * op.scale * k, s = Math.sin(op.turn) * op.scale * k;
           ctx.globalAlpha = 1;
           ctx.setTransform(c, s, -s, c, op.x * k, op.y * k);
+          if (outfit && outfit.bird(ctx,op.view,cork[0],cork[1])) break;
           ctx.drawImage(picture.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4] - cork[0], cut[5] - cork[1], cut[6], cut[7]);
           break;
         }
@@ -251,5 +263,7 @@
   const gameAfter = (current, message) => game.gameAfter("badminton", current, message);
 
   return { VERSION, LETTERS, STAGE, DARK, JUMP, SHUTTLE_JUMP, decodeOp, decodeFrame, blend, turnTo, createPlayout: game.createPlayout, sceneAt, brushes, paint, emptyScene, matchWords, hudView, readyView, resultView,
+    appearance: plan => ({key:"BadmintonLooks", url:"BadmintonLooks.webp", info:"looks.json",
+      width: Math.round(2048*plan.resize), height: Math.round(2018*plan.resize)}),
     memoryPlan: game.memoryPlan, files, frameOf: game.frameOf, gameAfter };
 });

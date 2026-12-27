@@ -1,81 +1,108 @@
 {
   "environment": "staging",
-  "commit": "628fed1168a1941d5c09c9c34c6a3efdcf14a1ea",
-  "subject": "Pin RallyCade 3.1.20 for internal builds 27848 and 27848",
-  "receiverTree": "6b7b8dfcaa0dc3c7d6eea727b3d630e053ed6b7f",
-  "revision": 179,
-  "deployedAt": "2026-12-27T10:08:52Z",
+  "commit": "b696e5621a33c42a4111c265821356ec14abb89e",
+  "subject": "Pin RallyCade 3.1.20 for internal builds 27855 and 27855",
+  "receiverTree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
+  "revision": 180,
+  "deployedAt": "2026-12-27T21:23:17Z",
   "previous": {
-    "tree": "d04dba0b82cb22a5c4afbd7a449c84fbd0057224",
+    "tree": "6b7b8dfcaa0dc3c7d6eea727b3d630e053ed6b7f",
     "changed": [
       "README.md",
+      "badminton/BadmintonLooks.webp",
+      "badminton/BadmintonRoster.webp",
+      "badminton/looks.json",
       "index.html",
-      "receiver-boxing-core.js",
+      "receiver-badminton-core.js",
+      "receiver-badminton-looks.js",
       "receiver-boxing.js",
-      "receiver-pickleball.js"
+      "receiver-game.js",
+      "receiver-pickleball.js",
+      "receiver-tv-game.js"
     ]
   },
   "earlier": [
     {
+      "tree": "d04dba0b82cb22a5c4afbd7a449c84fbd0057224",
+      "changed": [
+        "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "badminton/looks.json",
+        "index.html",
+        "receiver-badminton-core.js",
+        "receiver-badminton-looks.js",
+        "receiver-boxing-core.js",
+        "receiver-boxing.js",
+        "receiver-game.js",
+        "receiver-pickleball.js",
+        "receiver-tv-game.js"
+      ]
+    },
+    {
       "tree": "73cbbccd0aa7a26984bd66f0f805fefb13324c1a",
       "changed": [
         "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "badminton/looks.json",
         "index.html",
         "penalties/PenaltyPeople.webp",
         "penalties/manifest.json",
         "penalties/small/PenaltyPeople.webp",
+        "receiver-badminton-core.js",
+        "receiver-badminton-looks.js",
         "receiver-boxing-core.js",
         "receiver-boxing.js",
+        "receiver-game.js",
         "receiver-penalties-core.js",
         "receiver-penalties.js",
-        "receiver-pickleball.js"
+        "receiver-pickleball.js",
+        "receiver-tv-game.js"
       ]
     },
     {
       "tree": "9da36a67ae7420f0ffa55b286d83310713479c80",
       "changed": [
         "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "badminton/looks.json",
         "index.html",
         "penalties/PenaltyPeople.webp",
         "penalties/manifest.json",
         "penalties/small/PenaltyPeople.webp",
+        "receiver-badminton-core.js",
+        "receiver-badminton-looks.js",
         "receiver-boxing-core.js",
         "receiver-boxing.js",
+        "receiver-game.js",
         "receiver-penalties-core.js",
         "receiver-penalties.js",
-        "receiver-pickleball.js"
+        "receiver-pickleball.js",
+        "receiver-tv-game.js"
       ]
     },
     {
       "tree": "304f453e49b1933a6a5b2e2388d43574e5a6975d",
       "changed": [
         "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "badminton/looks.json",
         "index.html",
         "penalties/PenaltyPeople.webp",
         "penalties/manifest.json",
         "penalties/small/PenaltyPeople.webp",
+        "receiver-badminton-core.js",
+        "receiver-badminton-looks.js",
         "receiver-boxing-core.js",
         "receiver-boxing.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js"
-      ]
-    },
-    {
-      "tree": "ea080a1cf107ae80da9f2d0050bb010077e356ad",
-      "changed": [
-        "README.md",
-        "index.html",
-        "penalties/PenaltyPeople.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyPeople.webp",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
+        "receiver-game.js",
         "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver.css"
+        "receiver-tv-game.js"
       ]
     }
   ]

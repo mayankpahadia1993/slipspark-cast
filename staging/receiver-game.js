@@ -306,7 +306,6 @@
     // (or after `steadyCap`). A phone that waits for `go` begins its match then; the phone also has its own safety timeout.
     // New senders can wait 25 s. Leave five seconds for transport and a lost reply.
     // Earlier phones still need the old 3.5 s deadline.
-    const START = { cap: 3500, waitCap: 20000, fresh: 350, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
     let canWait = false;
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000, clockOffset = null;
     function cover(waiting) {
@@ -319,22 +318,7 @@
       if (!s) return;
       const since = t - s.at;
       if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
-      // A backlog can draw at full speed while the first serve is seconds ahead.
-      // Count only new, current pictures. A slower dongle may settle at 15 fps.
-      const current = drawn && drew && (!s.wait || stats.stale <= START.fresh);
-      if (current) {
-        // Start timing again after a stall, even if the next packet is on time.
-        const gap = s.last === null ? Infinity : t - s.last;
-        if (gap > START.fresh) s.freshAt = t;
-        s.steady = gap <= START.steadyGap ? s.steady + 1 : 0;
-        s.last = t;
-      } else if (drew) {
-        s.freshAt = s.last = null;
-        s.steady = 0;
-      }
-      const steady = s.steady >= START.steadyFrames;
-      const expired = since >= (s.wait ? START.waitCap : START.cap);
-      const settled = s.wait ? current && t - s.freshAt >= START.steadyCap : s.shown !== null && since - s.shown >= START.steadyCap;
+      const { steady, settled, expired } = tvGame.opening(s, t, drawn, drew, stats.stale);
       if (!s.told && (steady || settled || expired)) {
         s.told = true;
         cover(false);
@@ -360,7 +344,7 @@
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
         drawn = false; lastKey = ""; lastPeople = {}; hudKey = "";
         matchAt = now(); shownAt = null;
-        starting = { at: matchAt, wait: canWait, shown: null, steady: 0, last: null, freshAt: null, told: false };
+        starting = tvGame.starting(matchAt, canWait);
       } else if (next !== "match") { starting = null; shownAt = null; if (next !== "result") lastKey = ""; }
       if (next !== "off") preload();
       view = next;
@@ -552,8 +536,29 @@
       loading = wait;
       return wait;
     }
+    // Optional, requested only by a frame with a supported appearance. It
+    // cannot delay the court or keep the ready cover up on an older receiver.
+    let extras = null, fetching = false;
+    function appearance() {
+      if (!fetching && plan && core.appearance) {
+        fetching = true;
+        const mine = epoch, file = core.appearance(plan);
+        Promise.all([host.get(file.info,"json",2), host.get(file.url,"blob",2).then(blob =>
+          mine === epoch ? decode(blob,file) : null)]).then(([art,picture]) => {
+          if (!picture) return;
+          if (mine !== epoch) { close(picture); return; }
+          extras = { art, image:picture.image };
+          held.set(file.key,picture);
+          bytes += picture.width*picture.height*4;
+          generation += 1;
+          host.came(picture);
+        }).catch(error => { if (mine === epoch) host.report("appearance",error); });
+      }
+      return extras;
+    }
     function letGo() {
       epoch += 1;
+      extras = null; fetching = false;
       held.forEach(close);
       held.clear();
       bytes = 0; loading = null; loadedAt = null; plan = null;
@@ -561,7 +566,7 @@
     const picture = (key) => held.get(key) || null;
     return {
       load, letGo, has: (name) => held.has(name),
-      pictures: { get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
+      pictures: { appearance, get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
       get ready() { return loadedAt !== null; }, get empty() { return !loading && !held.size; }, get generation() { return generation; }, get manifest() { return manifest; }, get plan() { return plan; },
       get files() { return held.size; }, get failed() { return failed; }, get mb() { return mb(); }
     };
