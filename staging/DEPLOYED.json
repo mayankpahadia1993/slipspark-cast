@@ -1,20 +1,31 @@
 {
   "environment": "staging",
-  "commit": "1ea36da15124d2bc585a0d57c88db0c08be86301",
-  "subject": "Stage the camera guard on receiver 185 with its current Locker, Cast session and Northern Lights changes",
-  "receiverTree": "fd49e2bdea51c4203d3c1e1ce9bed80a017f8a55",
-  "revision": 186,
-  "deployedAt": "2026-12-28T04:28:52Z",
+  "commit": "0c5358a6bacd5d7d77a5efbf2ef6a20bfb564c66",
+  "subject": "Stage smooth dyed camera sleeves over the live receiver 186",
+  "receiverTree": "0b1bd966a438220376450c05e8226fb589faadf1",
+  "revision": 187,
+  "deployedAt": "2026-12-28T04:50:38Z",
   "previous": {
-    "tree": "663c1592cb2dcab50b89dd919cc6dc18126a94e0",
+    "tree": "fd49e2bdea51c4203d3c1e1ce9bed80a017f8a55",
     "changed": [
       "README.md",
       "index.html",
       "receiver-pickleball.js",
-      "receiver-scene-core.js"
+      "receiver-scene-core.js",
+      "receiver-scene.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "663c1592cb2dcab50b89dd919cc6dc18126a94e0",
+      "changed": [
+        "README.md",
+        "index.html",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js"
+      ]
+    },
     {
       "tree": "9a45844e24ab1f4c140df1585f6993115c1761f4",
       "changed": [
@@ -97,54 +108,6 @@
     },
     {
       "tree": "53be244c5db5273875a7b452894822b134620156",
-      "changed": [
-        "README.md",
-        "aurora/NorthernGoal.webp",
-        "aurora/NorthernGoalmouth.webp",
-        "aurora/NorthernGoalmouthLeft.webp",
-        "aurora/NorthernGoalmouthRight.webp",
-        "aurora/bowler.webp",
-        "aurora/cricket.webp",
-        "aurora/keeper.webp",
-        "aurora/outfield.webp",
-        "aurora/striker.webp",
-        "aurora/tall.webp",
-        "aurora/ultra.webp",
-        "aurora/wide.webp",
-        "badminton/BadmintonLooks.webp",
-        "badminton/BadmintonLooks2.webp",
-        "badminton/BadmintonLooks3.webp",
-        "badminton/BadmintonLooks4.webp",
-        "badminton/BadmintonRoster.webp",
-        "badminton/looks.json",
-        "index.html",
-        "penalties/PenaltyPeople.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyPeople.webp",
-        "pickleball/venue-northern-lights-Tall.webp",
-        "pickleball/venue-northern-lights-Wide.webp",
-        "receiver-aurora.js",
-        "receiver-badminton-core.js",
-        "receiver-badminton-looks.js",
-        "receiver-game.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
-        "receiver-pickleball-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js",
-        "receiver-shared.js",
-        "receiver.js",
-        "scene-images/ground-northern-lights-1672x941.jpg",
-        "scene-images/ground-northern-lights-bowler-end-1672x941.jpg",
-        "scene-images/ground-northern-lights-inset-660x372.jpg",
-        "scene-images/ground-northern-lights-real-outfield-1672x941.jpg",
-        "scene-images/ground-northern-lights-wide-2200x1060.jpg",
-        "scene-images/manifest.json"
-      ]
-    },
-    {
-      "tree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
       "changed": [
         "README.md",
         "aurora/NorthernGoal.webp",

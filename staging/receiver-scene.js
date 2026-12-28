@@ -2821,7 +2821,8 @@
       const wardrobe = style && wardrobes && wardrobes[style];
       const readAt = performance.now();
       const indices = print && copyDressing(c, print, cut, new Uint8ClampedArray(shares.length));
-      core.filmClothing(pixels.data, shares, mask, wardrobe, !!(gear && core.gearColours(gear).pads), indices, palette);
+      core.filmClothing(pixels.data, shares, mask, wardrobe, !!(gear && core.gearColours(gear).pads),
+                        indices, palette, false, look && cut.pickup ? cut.w : 0);
       paintDressed(c, cut, pixels, shares, look, mask, gear, started, readAt, x, y);
     }
 
@@ -2843,6 +2844,7 @@
     function prepareOutfit(page, name, rows) {
       if (!matchWear || !page || page.outfit || !rows.length) return;
       const { id, look, gear, style } = matchWear;
+      const pickupRows = page === guardPage ? rows : page.clips && page.clips.onDrive && page.clips.onDrive.ready;
       const layers = wearLayers(page, name, look, gear);
       if (!layers) return;
       const image = document.createElement("canvas");
@@ -2860,8 +2862,9 @@
         const start = performance.now();
         try {
           do {
-            const [,x,y,w,h] = rows[index++];
-            const cut = { x,y,w,h,ox:0,oy:0,width:w,height:h };
+            const row = rows[index++], [tick,x,y,w,h] = row;
+            const pickup = tick <= 270 && pickupRows && pickupRows.includes(row);
+            const cut = { x,y,w,h,ox:0,oy:0,width:w,height:h,pickup };
             paintFilm(c, page, cut, layers, look, gear, style, x, y);
           } while (index < rows.length && performance.now()-start < 5 && (!deadline || deadline.timeRemaining() > 2));
           if (index < rows.length) { schedule(); return; }
@@ -3013,6 +3016,7 @@
     function warmContact(page, wear, jobs) {
       const [shot, row] = jobs.shift();
       const cut = { x: row[1], y: row[2], w: row[3], h: row[4], ox: 0, oy: 0, width: row[3], height: row[4] };
+      cut.pickup = shot === "onDrive" && row[0] <= 270;
       dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
         cut, wear.look, wear.gear, wear.style);
     }
@@ -3160,6 +3164,7 @@
         let picture;
         if (look || gear) {
           if (page === guardPage && !guardPixels(page)) return null;
+          cut.pickup = shot === "onDrive" && row[0] <= 270;
           const worn = dressedFilm(page, name, key, cut, look, gear, style);
           if (!worn) return null;
           picture = { ...worn, size };

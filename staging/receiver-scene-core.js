@@ -385,9 +385,34 @@
     }
     return palette;
   }
+  // Only the two garment coverage channels are sampled. A three-tap tent
+  // along each axis gives the hard fabric/trim boundary subpixel coverage.
+  // A guard tile is dressed once, before JS or WASM applies the colours.
+  function smoothGuardSleeves(shares, width, height) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 3 || height < 3) return;
+    const stride = width * 4;
+    const left = Math.floor(width/5), right = Math.floor(width*9/10);
+    const top = Math.floor(height/4), bottom = Math.floor(height/2);
+    function line(first, last, step) {
+      let fabric = shares[first], trim = shares[first+1];
+      for (let i = first+step; i < last; i += step) {
+        const f = shares[i], t = shares[i+1];
+        shares[i] = (fabric + 2*f + shares[i+step] + 2) >> 2;
+        shares[i+1] = (trim + 2*t + shares[i+step+1] + 2) >> 2;
+        fabric = f;
+        trim = t;
+      }
+    }
+    for (let y = top; y <= bottom; y++) line(y*stride + left*4, y*stride + right*4, 4);
+    for (let x = left; x <= right; x++) line(top*stride + x*4, bottom*stride + x*4, stride);
+  }
+
   // The blue cloth channel selects a photographed garment swatch. Only the
   // gear mask's cyan denotes grip. Keep alpha and independent Locker slots.
-  function filmClothing(rgba, cloth, gear, wardrobe, hasPads, print, palette, inset) {
+  function filmClothing(rgba, cloth, gear, wardrobe, hasPads, print, palette, inset, guardWidth = 0) {
+    if (guardWidth && !inset && !wardrobe && !palette) {
+      smoothGuardSleeves(cloth, guardWidth, cloth.length / (4*guardWidth));
+    }
     for (let i = 0; i < cloth.length; i += 4) {
       const paint = print && palette[print[i]];
       if (paint) {
