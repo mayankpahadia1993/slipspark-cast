@@ -134,7 +134,7 @@
   // {image, width, height} or null, {manifest, set} and {brushes}. What had no picture is returned, by name.
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = width / STAGE.width, manifest = pictures.manifest || {}, set = pictures.set;
-    const extra = scene.wear && pictures.appearance && pictures.appearance();
+    const extra = scene.wear && pictures.appearance && pictures.appearance(scene.wear);
     const outfit = extra && looks && looks.make(scene.wear,extra.art,extra.image);
     const flat = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; };
     // An ellipse on the floor.
@@ -263,7 +263,13 @@
   const gameAfter = (current, message) => game.gameAfter("badminton", current, message);
 
   return { VERSION, LETTERS, STAGE, DARK, JUMP, SHUTTLE_JUMP, decodeOp, decodeFrame, blend, turnTo, createPlayout: game.createPlayout, sceneAt, brushes, paint, emptyScene, matchWords, hudView, readyView, resultView,
-    appearance: plan => ({key:"BadmintonLooks", url:"BadmintonLooks.webp", info:"looks.json",
-      width: Math.round(2048*plan.resize), height: Math.round(2018*plan.resize)}),
+    appearance(plan, wear) {
+      const n = wear && wear[1] >= 2 && wear[1] <= 4 ? wear[1] : "";
+      // Keep the photographed kit at player density and within the complete
+      // 22/48 MB working sets on Chromecast. Other three kits stay on disk.
+      const scale = (plan.set === "small" ? .88 : 1) * plan.resize;
+      return {key:"BadmintonLooks", url:"BadmintonLooks"+n+".webp", info:"looks.json",
+        resize:scale < 1, width: Math.round(2048*scale), height: Math.round(2203*scale)};
+    },
     memoryPlan: game.memoryPlan, files, frameOf: game.frameOf, gameAfter };
 });

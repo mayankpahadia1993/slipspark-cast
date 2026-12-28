@@ -8,10 +8,10 @@
   function make(w, art, image) {
     if (!valid(w) || !art || !image) return null;
     const [look, kit, shuttle, racket, quiet] = w;
-    const scale = image.width / 2048;
+    const scale = image.width / art.size[0], vertical = image.height / art.size[1];
     function draw(ctx,a,x,y,width,height) {
       if (!a) return;
-      ctx.drawImage(image, a[0]*scale,a[1]*scale,a[2]*scale,a[3]*scale,
+      ctx.drawImage(image, a[0]*scale,a[1]*vertical,a[2]*scale,a[3]*vertical,
         x == null ? a[4] : x, y == null ? a[5] : y, width || a[6], height || a[7]);
     }
     return {
@@ -31,8 +31,18 @@
           const r = p.ring;
           ctx.save();
           ctx.strokeStyle = racket > 4 ? ["#F2653B","#18BFA8"][racket-5] : art.colors[racket-1];
+          if(p.shaft && ctx.moveTo && ctx.lineTo){
+            const [x,y,u,v]=p.shaft;
+            ctx.beginPath();ctx.moveTo(x+(u-x)*.22,y+(v-y)*.22);ctx.lineTo(u,v);
+            ctx.lineWidth=1.65;ctx.stroke();
+          }
           ctx.lineWidth = r[2]*.18;
-          ctx.beginPath();ctx.arc(r[0],r[1],r[2],0,Math.PI*2);ctx.stroke();
+          ctx.beginPath();
+          if(p.rim && ctx.ellipse){
+            ctx.lineWidth=2.3;
+            ctx.ellipse(r[0],r[1],p.rim[0],p.rim[1],p.rim[2],0,Math.PI*2);
+          }else ctx.arc(r[0],r[1],r[2],0,Math.PI*2);
+          ctx.stroke();
           ctx.restore();
         }
       },

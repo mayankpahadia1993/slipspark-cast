@@ -250,6 +250,7 @@
     }
     function letGo() {
       askedForPeople = false;
+      brushes = null;
       epoch += 1;
       held.forEach(close);
       held.clear();

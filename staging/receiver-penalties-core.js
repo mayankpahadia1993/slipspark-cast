@@ -244,64 +244,164 @@
     return { shadow, light, dusk, make };
   }
 
-  // Draw only after base animation and optional art have both loaded. Missing or unknown
-  // looks always fall back to the normal figure in its original mover transform.
-  function dressed(ctx, op, pictures, original) {
-    const art = pictures.manifest.people, atlas = art && pictures.sheet("PenaltyPeople");
+  // Recolour once when the photographed pose changes. The compact player and the
+  // shirt use exactly the same source pixels. Keep one pose and one print, even
+  // on TVs where the match contains more than a hundred distinct poses.
+  function fitted(ctx, op, pictures, art, atlas, pose, player, variant, sheet, cut, ratio) {
+    const brushes = pictures.brushes;
+    if (!brushes || !brushes.make || !pose.fit) return false;
+    const tv = art.tv, unit = atlas.width / tv.size[0], alt = tv.body[variant];
+    const a = alt || cut, k = alt ? unit : ratio, dest = alt ? pose.body : cut;
+    const source = alt ? atlas.image : sheet.image;
+    const [kit, boots, gloves] = op.outfit || [0,0,0];
+    const key = [op.sheet, op.frame, variant, op.look, kit, boots, gloves].join("/");
+    const tile = brushes.thread || (brushes.thread = brushes.make(1,1));
+    const w = Math.ceil(a[2]*k), h = Math.ceil(a[3]*k);
+    if (brushes.fitted !== key || brushes.threadSource !== source) {
+      brushes.fitted = null;
+      const c = tile.getContext("2d", {willReadFrequently:true});
+      if (!c || !c.getImageData) return false;
+      const keeper = op.sheet.startsWith("PenaltyOwnKeeper"), rig = pose.fit;
+      const country = kit >= 5 && art.colors[kit-5][+keeper].map(color =>
+        [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)));
+      const print = tv.prints[kit-1], style = art.patterns[kit-5];
+      const boot = tv.boots[boots-1], glove = keeper && tv.gloves[gloves-1];
+      let photo;
+      try {
+        if (print && brushes.weave !== print) {
+          tile.width=print[2]*unit; tile.height=print[3]*unit;
+          c.drawImage(atlas.image,print[0]*unit,print[1]*unit,tile.width,tile.height,0,0,tile.width,tile.height);
+          brushes.threadPrint=c.getImageData(0,0,tile.width,tile.height);
+          brushes.weave=print;
+        }
+        tile.width=w; tile.height=h;
+        c.drawImage(source,a[0]*k,a[1]*k,a[2]*k,a[3]*k,0,0,w,h);
+        photo=c.getImageData(0,0,w,h);
+      } catch (_) {
+        // Some older webviews disallow readback of local pictures.
+        return false;
+      }
+      const buf=photo.data, swatch=brushes.threadPrint, H=rig.height;
+      const exposure=op.look === undefined ? 0 : player[1]/pose.normal-1;
+      function near(x,y,p,r) {
+        return p && (x-p[0])*(x-p[0])+(y-p[1])*(y-p[1]) < H*H*r*r;
+      }
+      const redChannel=keeper || !kit ? null : new Uint8Array(w*h);
+      if(redChannel)for(let i=0;i<buf.length;i+=4){
+        if(buf[i+3]>120 && buf[i]-buf[i+1]>98 && buf[i]-buf[i+2]>105)redChannel[i/4]=1;
+      }
+      const sample = [0,0,0];
+      for(let j=0;j<h;j++) {
+        const y=dest[5]+(j+.5)*dest[7]/h, v=(y-rig.waist[1])/H;
+        for(let i=0;i<w;i++) {
+          const n=(j*w+i)*4;
+          if(buf[n+3]<12)continue;
+          const r=buf[n],g=buf[n+1],b=buf[n+2], x=dest[4]+(i+.5)*dest[6]/w;
+          // Keep isolated warm compression pixels on bare skin out of the shirt mask.
+          // A dark fold still belongs to the shirt when a nearby sample is saturated.
+          const red=r>g*1.5 && r>b*1.52 && g-b<(r-g)*.3 && r-g>50;
+          let coral=red && r-g>88;
+          if(red && !coral && redChannel) {
+            for(let q=Math.max(0,j-2);q<=Math.min(j+2,h-1) && !coral;q++){
+              for(let f=Math.max(0,i-2);f<=Math.min(i+2,w-1);f++){
+                if(redChannel[q*w+f]){coral=true;break;}
+              }
+            }
+          }
+          const navy=b>r*1.19 && b>g*1.08 && b-r>9;
+          const purple=b>g*1.17 && b>r*.88 && b-g>8;
+          let color, light=1;
+          if ((boot || glove) && Math.min(r,g,b)>74 && Math.max(r,g,b)-Math.min(r,g,b)<52) {
+            if(near(x,y,rig.held,.072))continue;
+            if(glove && (near(x,y,rig.palms[0],.084)||near(x,y,rig.palms[1],.084))) {
+              const band=((x+.58*y)*47/H)%1;
+              color=glove[band<.12?0:band<.25?2:1];
+            } else if (boot && (rig.feet ? near(x,y,rig.feet[0],.115)||near(x,y,rig.feet[1],.115) : v>(rig.slide ? .08 : .21))) {
+              const stripe=((v+x*.16/H)*18+10)%1;
+              color=boot[stripe<.12?2:stripe<.35?0:3];
+            }
+            light=(r+g+b)/580;
+          } else if(kit && (keeper?purple:coral||navy)) {
+            const u=(rig.reverse?-1:1)*((x-rig.waist[0])/H+(rig.bow ? .78*v : 0))/.235;
+            // During a dive the two feet can be at very different heights.
+            // Measure the sock from its own sole, never from the screen horizon.
+            let foot=1;
+            if(rig.feet && v>0){
+              for(let f=0;f<rig.feet.length;f++){
+                const sole=rig.feet[f],dx=x-sole[0],dy=y-sole[1];
+                foot=Math.min(foot,Math.sqrt(dx*dx+dy*dy)/H);
+              }
+            }
+            const sock=(keeper || coral) && (foot < .298 || v>.27);
+            const shirt=!sock && (keeper?v<.07:coral&&v<.12), shorts=!shirt&&!sock;
+            const t=shirt ? .7+v*2.1 : .12+v*2.25;
+            light=Math.max(country&&shorts ? .57 : .32, Math.min(1.42,(r+g+b)/(keeper?225:navy?116:369)));
+            if(country) {
+              const ax=Math.abs(u)*100, py=t*160, seam=Math.abs(py-26+ax/3)<2.6;
+              const panel=style==="panel" && (ax>37+.15*py && py<116 || Math.abs(py+u*31-114)<6);
+              const band=style==="arc" && Math.abs(Math.hypot(100*u+46,py-29)-79)<7;
+              const stripe=style==="grid" && (Math.abs((u*100+75)%19)<1.6 || Math.abs(py%19)<1.6);
+              const rise=style==="rise" && Math.abs((py+ax/3+6)%32-30)<3;
+              color=country[shorts?2:shirt?(seam || panel || band || Math.abs(py-110)<2?1:0):v>.32&&v<.341?1:0];
+              if(shirt && (stripe||rise))light*=stripe?1.16:.82;
+            } else if (print) {
+              const dye=tv.boots[kit-1];
+              if(sock){
+                color=dye[foot<.102 ? 3 : foot>.24 && foot<.257 ? 2 : 1];
+              } else if(shorts) {
+                const piping=Math.abs(u)>.44 && Math.abs(u)<.48;
+                color=dye[piping ? 1 : 0];
+                light*=.84;
+              } else {
+                // Bilinear sampling keeps the fine diagonal threads continuous.
+                const X=share(.5+u/1.5)*(swatch.width-1),Y=share(t)*(swatch.height-1);
+                const x0=Math.floor(X),y0=Math.floor(Y),fx=X-x0,fy=Y-y0;
+                const first=4*(y0*swatch.width+x0),right=4*(Math.ceil(X)-x0);
+                const below=4*(Math.ceil(Y)-y0)*swatch.width,raw=swatch.data;
+                for(let z=0;z<3;z++){
+                  const i=first+z;
+                  sample[z]=(raw[i]*(1-fx)+raw[i+right]*fx)*(1-fy)
+                    +(raw[i+below]*(1-fx)+raw[i+below+right]*fx)*fy;
+                }
+                color=sample;
+              }
+            }
+          } else if(exposure && !red && r>g+5 && g>b && r-b>12) {
+            const delta=exposure*Math.min(1,r/68,Math.max(0,(250-r)/165));
+            buf[n]+=85*delta;buf[n+1]+=72*delta;buf[n+2]+=54*delta;
+          }
+          if(color)for(let z=0;z<3;z++)buf[n+z]=color[z]*light+Math.max(0,light-1)*36;
+        }
+      }
+      c.putImageData(photo,0,0);
+      brushes.threadSource=source; brushes.fitted=key;
+    }
+    ctx.drawImage(tile,dest[4],dest[5],dest[6],dest[7]);
+    if(op.look!==undefined) {
+      const id=op.look%8, p=tv.hair[id], hair=art.hair[id], head=pose.head;
+      ctx.drawImage(atlas.image,p[0]*unit,p[1]*unit,p[2]*unit,p[3]*unit,
+        head[0]+hair[4]*head[2],head[1]+hair[5]*head[2],hair[6]*head[2],hair[7]*head[2]);
+    }
+    return true;
+  }
+
+  function dressed(ctx, op, pictures, sheet, cut, ratio) {
+    const art = pictures.manifest.people, atlas = art && art.tv && pictures.sheet("PenaltyPeople");
     if (!atlas) return false;
     const player = art.players[op.look >> 3], cell = art.cells[op.sheet + "#" + op.frame];
     if (!cell || !player) return false;
     const woman = op.look !== undefined && player[0];
     const alt = woman && (op.sheet !== "PenaltyKickerJoy" || op.frame >= 6);
-    const outfit = op.outfit;
-    const move = outfit && outfit[4] && op.sheet === "PenaltyKickerJoy" && op.frame >= 4;
-    const pose = (move && art.special[(woman ? "w":"m")+outfit[4]]) || (alt && art.special[op.sheet]) || cell, head = pose.head;
-    const u = atlas.width / art.size[0], v = atlas.height / art.size[1], alpha = ctx.globalAlpha;
-    function layer(a,x,y,s) {
-      ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x+a[4]*s,y+a[5]*s,a[6]*s,a[7]*s);
-    }
-    if (pose.body) layer(pose.body,0,0,1); else original();
-    if (outfit && pose.gear) {
-      const [kit,boots,gloves] = outfit;
-      const cloth = (key, tint) => {
-        const a = pose.gear[key];
-        if (!a) return;
-        if (!tint) { layer(a,0,0,1); return; }
-        const b = pictures.brushes;
-        if (!b || !b.make) return;
-        const w = Math.ceil(a[2]*u), h = Math.ceil(a[3]*v);
-        const tile = b.fabric || (b.fabric=b.make(1,1));
-        if (tile.width < w) tile.width=w;
-        if (tile.height < h) tile.height=h;
-        const c=tile.getContext("2d");
-        c.clearRect(0,0,w,h);
-        const stamp=()=>c.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,0,0,w,h);
-        c.save(); stamp(); c.globalCompositeOperation="multiply";
-        c.fillStyle=tint; c.fillRect(0,0,w,h);
-        c.globalCompositeOperation="destination-in"; stamp(); c.restore();
-        ctx.drawImage(tile,0,0,w,h,a[4],a[5],a[6],a[7]);
-      };
-      if (kit >= 5 && art.colors[kit-5]) {
-        const colors=art.colors[kit-5][op.sheet.startsWith("PenaltyOwnKeeper") ? 1:0];
-        colors.forEach((tint,i)=>cloth("c"+i,tint));
-      } else if (kit) cloth("k"+kit);
-      if (boots) cloth("b"+boots);
-      if (gloves) cloth("g"+gloves);
-    }
-    if (op.look === undefined) return true;
-    const d = player[1] - pose.normal;
-    ctx.globalAlpha = alpha * share(Math.abs(d) / (d > 0 ? 2.22 - pose.normal : pose.normal - 0.91));
-    layer(d > 0 ? pose.light : pose.dark,0,0,1);
-    ctx.globalAlpha = alpha;
-    layer(art.hair[op.look % 8],head[0],head[1],head[2]);
-    return true;
+    const move = op.outfit && op.outfit[4] && op.sheet === "PenaltyKickerJoy" && op.frame >= 4;
+    const id = move ? (woman ? "w" : "m") + op.outfit[4] : alt ? op.sheet : "";
+    return fitted(ctx, op, pictures, art, atlas, art.special[id] || cell, player, id, sheet, cut, ratio);
   }
 
   function effect(ctx,pictures,op,frame,x,y,w,h) {
-    const art=pictures.manifest.people, atlas=art && art.effects && pictures.sheet("PenaltyPeople");
+    const art=pictures.manifest.people, atlas=art && art.tv && pictures.sheet("PenaltyPeople");
     if (!atlas) return false;
-    const a=art.effects[op.outfit[3]-1][frame];
-    const u=atlas.width/art.size[0],v=atlas.height/art.size[1];
+    const a=art.tv.effects[op.outfit[3]-1][frame];
+    const u=atlas.width/art.tv.size[0],v=atlas.height/art.tv.size[1];
     ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x,y,w,h);
     return true;
   }
@@ -383,7 +483,7 @@
           ctx.globalAlpha = share(op.alpha);
           ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k + X, m[5] * k + Y);
           const original = () => ctx.drawImage(sheet.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4], cut[5], cut[6], cut[7]);
-          if ((op.look === undefined && !op.outfit) || !dressed(ctx, op, pictures, original)) original();
+          if ((op.look === undefined && !op.outfit) || !dressed(ctx, op, pictures, sheet, cut, r)) original();
           break;
         }
         case "t":
@@ -474,8 +574,8 @@
 
   // Packed TVs have the compact texture. It is small enough for decoders that cannot resize.
   function peopleFile(manifest, plan) {
-    if (!manifest.people || !manifest.people.smallSize) return null;
-    const [width, height] = plan.set === "small" ? manifest.people.smallSize : manifest.people.size;
+    if (!manifest.people || !manifest.people.tv) return null;
+    const [width, height] = manifest.people.tv.size.map(n => plan.set === "small" ? n : n * 3);
     return { key: "PenaltyPeople", url: manifest.sets[plan.set].folder + "PenaltyPeople.webp", width, height };
   }
 

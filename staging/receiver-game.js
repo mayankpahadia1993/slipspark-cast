@@ -491,7 +491,7 @@
     const mb = () => Math.round(bytes / 1e5) / 10;
     function decode(blob, file) {
       if (typeof window.createImageBitmap === "function" && options.bitmaps !== false && !options.localImages) {
-        const wanted = plan.resize === 1 ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
+        const wanted = plan.resize === 1 && !file.resize ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
         return wanted.then((image) => ({ image, width: image.width, height: image.height }));
       }
       return new Promise((ok, no) => {
@@ -538,27 +538,36 @@
     }
     // Optional, requested only by a frame with a supported appearance. It
     // cannot delay the court or keep the ready cover up on an older receiver.
-    let extras = null, fetching = false;
-    function appearance() {
-      if (!fetching && plan && core.appearance) {
-        fetching = true;
-        const mine = epoch, file = core.appearance(plan);
-        Promise.all([host.get(file.info,"json",2), host.get(file.url,"blob",2).then(blob =>
-          mine === epoch ? decode(blob,file) : null)]).then(([art,picture]) => {
-          if (!picture) return;
-          if (mine !== epoch) { close(picture); return; }
-          extras = { art, image:picture.image };
-          held.set(file.key,picture);
-          bytes += picture.width*picture.height*4;
-          generation += 1;
-          host.came(picture);
-        }).catch(error => { if (mine === epoch) host.report("appearance",error); });
+    let extras = null, requested = null;
+    function appearance(wear) {
+      if (!plan || !core.appearance) return null;
+      const file = core.appearance(plan, wear);
+      if (requested && requested.url === file.url) return extras;
+      const previous = held.get(file.key);
+      if (previous) {
+        held.delete(file.key);
+        bytes -= previous.width*previous.height*4;
+        close(previous);
       }
-      return extras;
+      extras = null;
+      requested = file;
+      const mine = epoch;
+      const current = () => mine === epoch && requested === file;
+      Promise.all([host.get(file.info,"json",2), host.get(file.url,"blob",2).then(blob =>
+        current() ? decode(blob,file) : null)]).then(([art,picture]) => {
+        if (!picture) return;
+        if (!current()) { close(picture); return; }
+        extras = { art, image:picture.image };
+        held.set(file.key,picture);
+        bytes += picture.width*picture.height*4;
+        generation += 1;
+        host.came(picture);
+      }).catch(error => { if (current()) host.report("appearance",error); });
+      return null;
     }
     function letGo() {
       epoch += 1;
-      extras = null; fetching = false;
+      extras = null; requested = null;
       held.forEach(close);
       held.clear();
       bytes = 0; loading = null; loadedAt = null; plan = null;
