@@ -490,8 +490,8 @@
       const waiting = sheet.keys.filter((key) => !images.has(key));
       waiting.forEach((key) => loading.add(key));
       // Receiver 77: from the TV's own copy when it has one.
-      sheet.promise = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
-        if (released || setAside || generation !== pictureLoadGeneration) {
+      const request = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
+        if (sheet.promise !== request || released || setAside || generation !== pictureLoadGeneration) {
           if (bitmap && bitmap.close) bitmap.close();
           return;
         }
@@ -502,11 +502,12 @@
         sheet.image = image;
         sheet.bitmap = bitmap;
         addSprites(sheet);
-        warmSheet(sheet);
+        if (on && bowlingPrepared && tune.cold) queueLateWarm(sheet.keys[0]);
+        else warmSheet(sheet);
         // Its kit masks with it when the phone's hello named a dyed kit (receiver 73), before his first ball.
         prepareDressingSheet(id);
       }).catch((error) => {
-        if (released || setAside || generation !== pictureLoadGeneration) return;
+        if (sheet.promise !== request || released || setAside || generation !== pictureLoadGeneration) return;
         // Each of its pictures from its own file, as before the atlases.
         sheet.failed = true;
         waiting.forEach((key) => loading.delete(key));
@@ -516,7 +517,45 @@
         }
         report("atlas", error);
       });
-      return sheet.promise;
+      sheet.promise = request;
+      return request;
+    }
+
+    function releaseAtlas(sheet) {
+      if (sheet.bitmap && sheet.bitmap.close) sheet.bitmap.close();
+      if (sheet.image && sheet.image.removeAttribute) sheet.image.removeAttribute("src");
+      // A decode from skipped bowling can still be in flight.
+      sheet.image = sheet.bitmap = sheet.promise = null;
+      sheet.warmed = false;
+    }
+
+    // On dongles the full match uses the reverse view only for bowling.
+    // Leave the files in the TV's cache for another match, but let go of
+    // the three atlases (~24 MB decoded) and the reverse photograph before
+    // warming the chase. Other TVs still draw the inset while batting.
+    function bowlingAtlas(sheet) {
+      return sheet.keys.length && sheet.keys.every(key => key.startsWith("bowler-end-"));
+    }
+    let bowlingPrepared = false;
+    function leaveBowlingView() {
+      bowlingPrepared = false;
+      sheets.forEach(sheet => {
+        if (!bowlingAtlas(sheet)) return;
+        releaseAtlas(sheet);
+        sheet.keys.forEach(key => loading.delete(key));
+      });
+      for (const [key, image] of images) {
+        if (!/^bowler-end-|^ground-.+-bowler-end-/.test(key) || (!image.sprite && !bundled.has(key))) continue;
+        if (backdropLayers.has(key)) evictLayer(key, backdropLayers.get(key));
+        const bitmap = bitmaps.get(key);
+        if (bitmap && bitmap.close) bitmap.close();
+        if (image.removeAttribute) image.removeAttribute("src");
+        bitmaps.delete(key);
+        images.delete(key);
+        warmed.delete(key);
+        sizes.delete(key);
+        artEpoch++;
+      }
     }
 
     // The receiver's own pictures, and those earlier casts left in its cache
@@ -1624,33 +1663,43 @@
       });
     }
 
-    // Once the preload is done: the previous tree's files this deploy carried move under this tree (receiver 83),
-    // then files kept by any other tree go.
-    let keptPruned = false;
+    // 27855: after 49 hits on the previous deploy, bowling's next reads
+    // took ~13 s. IndexedDB queues a court/plate read behind the entire
+    // outstanding writer. Move one blob per transaction, pause during live
+    // cricket and only retire old keys once every copy has committed.
+    let keptPruned = false, resumePrune = null;
     function pruneKept() {
       if (!keptDb || keptPruned) return;
       keptPruned = true;
-      try {
-        const write = keptDb.transaction("files", "readwrite");
-        const store = write.objectStore("files");
-        const dropOthers = () => {
-          const keys = store.getAllKeys();
-          keys.onsuccess = () => (keys.result || []).forEach((key) => { if (String(key).indexOf(keptTree + "/") !== 0) store.delete(key); });
-        };
-        const moving = Array.from(carried.entries());
-        let left = moving.length;
-        if (!left) { dropOthers(); return; }
-        moving.forEach(([path, from]) => {
+      const moving = Array.from(carried.entries());
+      let index = 0;
+      function move() {
+        if (released) return;
+        if (on || setAside) { resumePrune = move; return; }
+        resumePrune = null;
+        try {
+          const write = keptDb.transaction("files", "readwrite");
+          const store = write.objectStore("files");
+          if (index === moving.length) {
+            const keys = store.getAllKeys();
+            keys.onsuccess = () => (keys.result || []).forEach((key) => {
+              if (!String(key).startsWith(keptTree + "/")) store.delete(key);
+            });
+            return;
+          }
+          const [path, from] = moving[index++];
           const read = store.get(from);
-          const next = () => { left -= 1; if (!left) dropOthers(); };
           read.onsuccess = () => {
-            if (read.result) { store.put(read.result, keptTree + "/" + path); keptFiles.add(path); }
-            carried.delete(path);
-            next();
+            if (read.result && !keptFiles.has(path)) store.put(read.result, keptTree + "/" + path);
           };
-          read.onerror = next;
-        });
-      } catch (error) { /* next time */ }
+          write.oncomplete = () => {
+            if (read.result) keptFiles.add(path);
+            carried.delete(path);
+            move();
+          };
+        } catch (error) { /* Keep the old copies for the next cast. */ }
+      }
+      move();
     }
 
     let database = null;
@@ -1717,8 +1766,18 @@
     // A frame arrives before it is due: its pictures can start loading now.
     function prefetch(frame) {
       for (const op of frame.o) {
-        if (op[0] === "i") ensure(op[3]);
-        else if (op[0] === "A") {
+        if (op[0] === "i") {
+          const key = op[3];
+          ensure(key);
+          // A dongle skips the inset. Only the full-match bowling camera
+          // needs these sheets. Start them at stance while the player
+          // chooses line and length, instead of decoding on the first hit.
+          if (!bowlingPrepared && insetOff && options.waitForGame && on && sheets.size &&
+              /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) {
+            bowlingPrepared = true;
+            sheets.forEach((sheet, id) => { if (bowlingAtlas(sheet)) loadSheet(id); });
+          }
+        } else if (op[0] === "A") {
           // The Locker can change between the initial hello and the toss.
           if (announcedWear) selectFilmWear(op[6], op[7], op[9]);
           prepareFilm();
@@ -2147,9 +2206,9 @@
     // drawn in the whites, as every receiver did before.
     const dressed = new Map();
     const MAX_DRESSED = 96;
-    // Packed Ultra plan: 120 contact crops plus the same eight spare
+    // Packed Ultra plan: 134 contact crops plus the same eight spare
     // places for guard and follow-through. Keep other TVs unchanged.
-    const MAX_PACKED_DRESSED = 128;
+    const MAX_PACKED_DRESSED = 142;
     const maskSheets = new Map();
     function maskSheet(id) {
       const known = maskSheets.get(id);
@@ -2933,7 +2992,9 @@
           // from 172. Their first unshared pose is at 180. The middle
           // of the pull is already queued. No additional trial delivery.
           add(300, 1000, ["cut"]);
-          add(180, 1000, ["squareDrive"]);
+          // Easy camera chase on 27855 started with a bouncer. Include
+          // the punch from pickup through follow-through (431 KiB).
+          add(180, 1000, ["squareDrive", "backFootPunch"]);
           add(180, 329, ["pull"]);
           add(914, 1000, ["pull"]);
         }
@@ -4645,6 +4706,7 @@
         lastAcknowledgedStamp = null;
         if (rehearsal.wanted || rehearsal.canvas) endRehearsal();
         wholeSent = false;
+        if (firstBall && insetOff && options.waitForGame) leaveBowlingView();
         opening = firstBall && phoneWaitsSteady;
         // A completed preparation list only describes the previous innings.
         // Recheck it once on rematch, before trialStep can use contactsReady.
@@ -4679,6 +4741,7 @@
       // for the rest of the rehearsal, so the innings' stadium after it does not come on cold.
       const wentOff = on && !value;
       on = !!value;
+      if (wentOff && resumePrune) resumePrune();
       if (wentOff && hasHello && !released && judgesWarmth() && !drawingWarm()) wantRehearsal(performance.now(), true);
       root.hidden = !on;
       document.body.dataset.scene = on ? "on" : "off";
@@ -5068,10 +5131,8 @@
       bitmaps.forEach((bitmap) => { try { if (bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       bitmaps.clear();
       // The atlases too (loaded again after a hello).
-      sheets.forEach((sheet) => {
-        try { if (sheet.bitmap && sheet.bitmap.close) sheet.bitmap.close(); } catch (error) { /* gone */ }
-        sheet.bitmap = null; sheet.image = null; sheet.promise = null; sheet.warmed = false;
-      });
+      bowlingPrepared = false;
+      sheets.forEach(releaseAtlas);
       const empty = (target) => { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } };
       layers.forEach(empty);
       layers.length = 0;
@@ -5148,6 +5209,7 @@
     function bringBackForGame() {
       if (!setAside || released) return;
       setAside = false;
+      if (resumePrune) resumePrune();
       if (window.RallycadeDye) window.RallycadeDye.prepare();
       resize();
       // Warm again as a fresh cast's stadium is: the rehearsal from the start, the cover over a stadium still cold.

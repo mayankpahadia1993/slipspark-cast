@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 180;
+  const RECEIVER_VERSION = 181;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -110,6 +110,11 @@
       opaque = true;
       return context;
     }
+    // Until the first court, match the off state of a returning game.
+    // An unused 1280 × 720 surface costs 3.5 MiB at cricket's rematch.
+    // sizeCanvas restores the plan at the first warm or draw. Weak
+    // dongles keep their opaque court as the backing photograph.
+    if (options.waitForGame && !weak) { canvas.width = 0; canvas.height = 0; }
     let ctx = weak ? opaqueContext(canvas) : canvas.getContext("2d");
     if (weak && root && root.dataset) root.dataset.weak = "1";
     // Each hello starts from the TV's own plan; the bench's `x.weak` changes it. A canvas's alpha is fixed once it has a
@@ -139,10 +144,11 @@
     const pictures = new Map(); // sheet -> {image, scale, loaded}
     let plate = null;
     let look = "man", lookLoadedAt = null, helloAt = null, debug = false;
-    let named = [];
+    let named = [], helloSheets = [];
+    let loadPass = 0;
     let view = "off", readyWords = null, resultWords = null;
     let drawn = false, raf = 0, running = false;
-    let canvasPx = 1280;
+    let canvasPx = canvas.width;
     let lastDrawn = null; // bounds drawn last frame, stage points
     let pushShown = "";
     const stats = { draws: [], drawMs: [], frames: 0, missing: 0, since: now(), lastDraw: null };
@@ -369,9 +375,11 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
-    function dress(image, print) {
+    function dress(image, print, entry) {
       if (!image || !print) return image;
+      const current = () => pictures.get(entry.name) === entry;
       const work = printing.then(async () => {
+        if (!current()) return null;
         const canvas = document.createElement("canvas");
         canvas.width = image.width;
         canvas.height = image.height;
@@ -380,6 +388,7 @@
         c.globalCompositeOperation = "source-atop";
         for (const layer of print.layers) {
           const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
+          if (!current()) { canvas.width = canvas.height = 0; return null; }
           if (ink) c.drawImage(ink, 0, 0, canvas.width, canvas.height);
         }
         return canvas;
@@ -387,7 +396,44 @@
       printing = work.then(() => {});
       return work;
     }
-    function loadSheet(name) {
+    // An equipped match replaces the setup's plain sheets. In particular,
+    // seven full-size near-player sheets are ~25 MB on an Ultra. A second
+    // set must not stay alive and take up slots in the match's warm queue.
+    function discardSheet(entry) {
+      const image = entry.image;
+      pictures.delete(entry.name);
+      if (!image) return;
+      if (image.close) {
+        const at = pinned.indexOf(image);
+        if (at >= 0) {
+          pinned.splice(at, 1);
+          pinnedBytes -= image.width * image.height * 4;
+          image.close();
+        }
+      } else if (image.getContext) {
+        image.width = image.height = 0;
+      } else if (image.removeAttribute) {
+        image.removeAttribute("src");
+      }
+    }
+    function matchSheets(names) {
+      const wanted = new Set(names);
+      const reuse = new Map();
+      for (const name of names) {
+        const print = core.printSheet(name);
+        if (!print || wanted.has(print.base) || pictures.has(name)) continue;
+        const source = pictures.get(print.base);
+        // Transfer the already decoded photograph to the print job. Only
+        // consume a plain sheet that no other player needs on this court.
+        if (source && source.image && source.image.naturalWidth) {
+          pictures.delete(print.base);
+          reuse.set(name, source);
+        }
+      }
+      for (const [name, entry] of pictures) if (!wanted.has(name)) discardSheet(entry);
+      return names.map(name => loadSheet(name, reuse.get(name)));
+    }
+    function loadSheet(name, decoded) {
       if (pictures.has(name)) return pictures.get(name).wait;
       const print = core.printSheet(name);
       const source = print ? print.base : name;
@@ -400,10 +446,17 @@
       // a frame that draws a sheet the TV lacks is never shown).
       const url = base + (file ? file.folder : "") + source + ".webp?v=" + RECEIVER_VERSION;
       const full = base + source + ".webp?v=" + RECEIVER_VERSION;
-      entry.wait = spec ? loadImage(url).then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
+      if (decoded) entry.scale = decoded.scale;
+      const photo = decoded ? Promise.resolve(decoded.image) : spec ? loadImage(url) : null;
+      entry.wait = photo ? photo.then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
         .then((image) => (image || !file.folder ? image : loadImage(full).then((fallback) => { if (fallback) entry.scale = spec.scale; return fallback; })))
-        .then((image) => dress(image, print))
-        .then((image) => { entry.image = image; if (image && !print && !core.farSheet(name)) pin(entry, image.src); return image; }) : Promise.resolve(null);
+        .then((image) => dress(image, print, entry))
+        .then((image) => {
+          if (pictures.get(name) !== entry) return null;
+          entry.image = image;
+          if (image && !print && !core.farSheet(name)) pin(entry, image.src);
+          return image;
+        }) : Promise.resolve(null);
       pictures.set(name, entry);
       return entry.wait;
     }
@@ -507,12 +560,8 @@
       if (view !== "off") setView({ v: "off" });
       stop();
       if (warmRaf) endWarm();
-      // A pinned sheet's image is its bitmap: closed by unpin. Every other sheet's image lets its bytes go.
-      pictures.forEach((entry) => {
-        const image = entry && entry.image;
-        if (image && !image.close && image.removeAttribute) { image.onload = null; image.onerror = null; image.removeAttribute("src"); }
-      });
-      pictures.clear();
+      pictures.forEach(discardSheet);
+      printing = Promise.resolve();
       unpin();
       [canvasPlate, canvasTall].forEach((bitmap) => { try { if (bitmap && bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       canvasPlate = null; canvasTall = null; canvasPlateSettled = false; canvasTallSettled = false; bitmapBytes = 0;
@@ -544,22 +593,26 @@
     function preload(nextLook, sheets) {
       look = nextLook === "woman" ? "woman" : "man";
       if (Array.isArray(sheets)) named = sheets.filter((s) => typeof s === "string").slice(0, 64);
-      const started = now(), generation = releases;
-      loading += 1;
+      const started = now(), generation = releases, pass = ++loadPass;
+      const current = () => generation === releases && pass === loadPass && !released;
+      loading = 1;
+      lookLoadedAt = null;
       warmDone = false;
       return loadManifest().then(() => {
-        if (generation !== releases || released) return null;
-        return Promise.all([loadPlate()].concat(core.sheetsFor(manifest, look, named).map(loadSheet)));
+        if (!current()) return null;
+        const names = core.sheetsFor(manifest, look, named);
+        const sheets = options.waitForGame ? matchSheets(names) : names.map(name => loadSheet(name));
+        return Promise.all([loadPlate(), ...sheets]);
       }).then((loaded) => {
-        if (generation !== releases || released) return;
-        loading -= 1;
+        if (!current()) return;
+        loading = 0;
         lookLoadedAt = now();
         const missing = loaded.filter((x) => !x).length;
         warm();
         send({ t: "loaded", look, ms: Math.round(lookLoadedAt - started), missing, warm: warmMode });
       }, (error) => {
-        if (generation !== releases || released) return;
-        loading -= 1;
+        if (!current()) return;
+        loading = 0;
         throw error;
       });
     }
@@ -594,6 +647,11 @@
       if (courtStart === null) return;
       if (courtGo && stats.lastDraw !== null && now() - stats.lastDraw + stats.stale <= 350) {
         send(courtGo);
+      } else if (!drawn && loading && starting && starting.phase === "load") {
+        // 27855: setup's loaded reply predates the match's outfit. Both
+        // phones treat two explicit drawn:0 replies as a stuck court. Keep
+        // acknowledging reminders without resetting a healthy load.
+        send({ t: "court", start: courtStart, loading: 1 });
       } else {
         send({ t: "court", start: courtStart, drawn: drawn ? 1 : 0 });
       }
@@ -1235,7 +1293,8 @@
           farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
-          preloadWhenWanted(message.look, message.sheets);
+          helloSheets = Array.isArray(message.sheets) ? message.sheets : [];
+          preloadWhenWanted(message.look, helloSheets);
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
@@ -1264,10 +1323,17 @@
             modeRefused = gate.refused;
             if (!gate.show) { setView({ v: "off" }); break; }
           }
-          setView(message);
-          if ((message.look && message.look !== look) || (Array.isArray(message.sheets) && message.sheets.join() !== named.join())) {
-            preloadWhenWanted(message.look || look, message.sheets);
+          // Set the load state before setView acknowledges the new start.
+          // A plain rematch may omit sheets entirely. A reminder for an
+          // existing stamp must not clear the outfit being prepared.
+          {
+            const fresh = message.v === "match" && (view !== "match" || (message.start != null && message.start !== courtStart));
+            const sheets = Array.isArray(message.sheets) ? message.sheets : fresh ? helloSheets : named;
+            if ((message.look && message.look !== look) || sheets.join() !== named.join()) {
+              preloadWhenWanted(message.look || look, sheets);
+            }
           }
+          setView(message);
           break;
         case "f": {
           // A split-screen or Doubles frame with that mode off is never drawn (core.frameAllowed).

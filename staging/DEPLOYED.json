@@ -1,27 +1,37 @@
 {
   "environment": "staging",
-  "commit": "b696e5621a33c42a4111c265821356ec14abb89e",
-  "subject": "Pin RallyCade 3.1.20 for internal builds 27855 and 27855",
-  "receiverTree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
-  "revision": 180,
-  "deployedAt": "2026-12-27T21:23:17Z",
+  "commit": "89276aab2e54fa614ce7b82c5016d168ac2f2548",
+  "subject": "Defer the unused court surface to keep cricket rematches within 32 MiB",
+  "receiverTree": "6b8654920b47207153b983ccb904de55f77120eb",
+  "revision": 181,
+  "deployedAt": "2026-12-28T01:39:20Z",
   "previous": {
-    "tree": "6b7b8dfcaa0dc3c7d6eea727b3d630e053ed6b7f",
+    "tree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
     "changed": [
       "README.md",
-      "badminton/BadmintonLooks.webp",
-      "badminton/BadmintonRoster.webp",
-      "badminton/looks.json",
       "index.html",
-      "receiver-badminton-core.js",
-      "receiver-badminton-looks.js",
-      "receiver-boxing.js",
-      "receiver-game.js",
       "receiver-pickleball.js",
-      "receiver-tv-game.js"
+      "receiver-scene.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "6b7b8dfcaa0dc3c7d6eea727b3d630e053ed6b7f",
+      "changed": [
+        "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "badminton/looks.json",
+        "index.html",
+        "receiver-badminton-core.js",
+        "receiver-badminton-looks.js",
+        "receiver-boxing.js",
+        "receiver-game.js",
+        "receiver-pickleball.js",
+        "receiver-scene.js",
+        "receiver-tv-game.js"
+      ]
+    },
     {
       "tree": "d04dba0b82cb22a5c4afbd7a449c84fbd0057224",
       "changed": [
@@ -36,6 +46,7 @@
         "receiver-boxing.js",
         "receiver-game.js",
         "receiver-pickleball.js",
+        "receiver-scene.js",
         "receiver-tv-game.js"
       ]
     },
@@ -58,6 +69,7 @@
         "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball.js",
+        "receiver-scene.js",
         "receiver-tv-game.js"
       ]
     },
@@ -80,28 +92,7 @@
         "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball.js",
-        "receiver-tv-game.js"
-      ]
-    },
-    {
-      "tree": "304f453e49b1933a6a5b2e2388d43574e5a6975d",
-      "changed": [
-        "README.md",
-        "badminton/BadmintonLooks.webp",
-        "badminton/BadmintonRoster.webp",
-        "badminton/looks.json",
-        "index.html",
-        "penalties/PenaltyPeople.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyPeople.webp",
-        "receiver-badminton-core.js",
-        "receiver-badminton-looks.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-game.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js",
+        "receiver-scene.js",
         "receiver-tv-game.js"
       ]
     }
