@@ -2,6 +2,7 @@
 
 This static receiver shows RallyCade on Chromecast and Google TV. The phone (iPhone or Android) remains the only camera and motion controller.
 
+- **Camera batting** (receiver 186, #620). Keep the elbow and both gloves with the moving sleeve through all ten lifts. Trace the blade past the pads so a sideways grip adjustment leaves both legs planted. Uses the same photographs and camera cue as before.
 - **One phone during play** (receiver 183, #377 and #1207). Keep the TV with the phone sending live play through a brief scorecard or game switch. A second phone cannot interrupt a ball or redirect another game's court replies. Leaving the session or yielding to the next batter releases it immediately. After eight seconds without play, a new phone can claim it.
 - **Pickleball on Chromecast** (receiver 182, #1207). Composite custom outfits and paddles at the small sheet size on Chromecast dongles, including when reusing an already loaded setup image. This keeps all seven near-player prints under 9 MiB. Standard photos and Google TV retain their usual resolution.
 - **Camera cricket into Pickleball** (receiver 181, #377, #1207). The TV pauses background cache copies during play. Dongles prepare bowling strokes at the stance, release the bowling view before the chase and prepare the back-foot punch in the selected kit. Pickleball replaces setup sheets as the match outfit loads. A stamped court reports `loading: 1` during that work so both phones keep waiting for the first complete draw.
