@@ -733,6 +733,12 @@
       const print = printSheet(name);
       if (print && !sheets[name] && !asked.includes(print.asset)) want.delete(print.asset);
       if (plain !== name && !asked.includes(plain)) want.delete(plain);
+      // Riptide and Kestrel play against Navy. Their eight opponent
+      // sheets replace the setup photos, unless both are on the court.
+      if (farSheet(name) && name.endsWith("Navy")) {
+        const original = name.slice(0, -4);
+        if (!asked.includes(original)) want.delete(original);
+      }
     }
     return [...want].sort();
   }

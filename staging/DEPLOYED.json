@@ -1,20 +1,30 @@
 {
   "environment": "staging",
-  "commit": "89276aab2e54fa614ce7b82c5016d168ac2f2548",
-  "subject": "Defer the unused court surface to keep cricket rematches within 32 MiB",
-  "receiverTree": "6b8654920b47207153b983ccb904de55f77120eb",
-  "revision": 181,
-  "deployedAt": "2026-12-28T01:39:20Z",
+  "commit": "474c5b37c2572ba763cc2d32dfcc0649dbf0ab96",
+  "subject": "Verify the Glow Night venue separately from Night Court",
+  "receiverTree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
+  "revision": 182,
+  "deployedAt": "2026-12-28T02:02:01Z",
   "previous": {
-    "tree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
+    "tree": "6b8654920b47207153b983ccb904de55f77120eb",
     "changed": [
       "README.md",
       "index.html",
-      "receiver-pickleball.js",
-      "receiver-scene.js"
+      "receiver-pickleball-core.js",
+      "receiver-pickleball.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
+      "changed": [
+        "README.md",
+        "index.html",
+        "receiver-pickleball-core.js",
+        "receiver-pickleball.js",
+        "receiver-scene.js"
+      ]
+    },
     {
       "tree": "6b7b8dfcaa0dc3c7d6eea727b3d630e053ed6b7f",
       "changed": [
@@ -27,6 +37,7 @@
         "receiver-badminton-looks.js",
         "receiver-boxing.js",
         "receiver-game.js",
+        "receiver-pickleball-core.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver-tv-game.js"
@@ -45,6 +56,7 @@
         "receiver-boxing-core.js",
         "receiver-boxing.js",
         "receiver-game.js",
+        "receiver-pickleball-core.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver-tv-game.js"
@@ -68,29 +80,7 @@
         "receiver-game.js",
         "receiver-penalties-core.js",
         "receiver-penalties.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js"
-      ]
-    },
-    {
-      "tree": "9da36a67ae7420f0ffa55b286d83310713479c80",
-      "changed": [
-        "README.md",
-        "badminton/BadmintonLooks.webp",
-        "badminton/BadmintonRoster.webp",
-        "badminton/looks.json",
-        "index.html",
-        "penalties/PenaltyPeople.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyPeople.webp",
-        "receiver-badminton-core.js",
-        "receiver-badminton-looks.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-game.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
+        "receiver-pickleball-core.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
         "receiver-tv-game.js"

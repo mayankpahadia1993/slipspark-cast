@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 181;
+  const RECEIVER_VERSION = 182;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -375,21 +375,35 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
-    function dress(image, print, entry) {
+    function dress(image, print, entry, compact) {
       if (!image || !print) return image;
       const current = () => pictures.get(entry.name) === entry;
       const work = printing.then(async () => {
         if (!current()) return null;
         const canvas = document.createElement("canvas");
-        canvas.width = image.width;
-        canvas.height = image.height;
+        // 27857, Living Room and Guest Ultras. The load completed,
+        // then the TV stopped responding on the first warm draws. A
+        // photo can be discarded. Seven print canvases pin 23.6 MiB.
+        // Fit even a reused, full-size setup photo to the small sheet
+        // (8.5 MiB for all seven) without changing its stage geometry.
+        canvas.width = compact ? compact.size[0] : image.width;
+        canvas.height = compact ? compact.size[1] : image.height;
         const c = canvas.getContext("2d");
-        c.drawImage(image, 0, 0);
+        c.drawImage(image, 0, 0, canvas.width, canvas.height);
         c.globalCompositeOperation = "source-atop";
         for (const layer of print.layers) {
           const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
           if (!current()) { canvas.width = canvas.height = 0; return null; }
-          if (ink) c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+          if (ink) {
+            c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+            if (compact && ink.removeAttribute) ink.removeAttribute("src");
+          }
+        }
+        // Only a successful print changes scale. If composition failed,
+        // the fallback photograph still has its original resolution.
+        if (compact) {
+          entry.scale = compact.scale;
+          if (image.removeAttribute) image.removeAttribute("src");
         }
         return canvas;
       }).catch(() => image);
@@ -440,7 +454,8 @@
       const spec = manifest && manifest.sheets && manifest.sheets[source];
       // Receiver 106: a weak dongle's copy from small/ (the weak plan), the full one if that never comes.
       // Receiver 112: and the far player's (`farSmall`: since receiver 133 a Chromecast dongle's, core.farSmall).
-      const file = core.sheetFile(spec, weak || (farSmall && core.farSheet(name)));
+      const compact = print && linuxDongle && spec && spec.small && spec.small.size ? spec.small : null;
+      const file = core.sheetFile(spec, weak || compact || (farSmall && core.farSheet(name)));
       const entry = { name, image: null, scale: file ? file.scale : 1, wait: null, warmed: 0 };
       // A sheet that did not come is asked for once more (Nov 14 2026, the Ultra just after a deploy: "loaded, missing 1";
       // a frame that draws a sheet the TV lacks is never shown).
@@ -450,7 +465,7 @@
       const photo = decoded ? Promise.resolve(decoded.image) : spec ? loadImage(url) : null;
       entry.wait = photo ? photo.then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
         .then((image) => (image || !file.folder ? image : loadImage(full).then((fallback) => { if (fallback) entry.scale = spec.scale; return fallback; })))
-        .then((image) => dress(image, print, entry))
+        .then((image) => dress(image, print, entry, compact))
         .then((image) => {
           if (pictures.get(name) !== entry) return null;
           entry.image = image;
