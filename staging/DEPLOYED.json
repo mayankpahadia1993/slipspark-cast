@@ -1,24 +1,35 @@
 {
   "environment": "staging",
-  "commit": "474c5b37c2572ba763cc2d32dfcc0649dbf0ab96",
-  "subject": "Verify the Glow Night venue separately from Night Court",
-  "receiverTree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
+  "commit": "2db10291649b5067550c93e1d3e1ac6b532ba71a",
+  "subject": "Stage only the two #1370 Badminton sheets over the live tester receiver",
+  "receiverTree": "53be244c5db5273875a7b452894822b134620156",
   "revision": 182,
-  "deployedAt": "2026-12-28T02:02:01Z",
+  "deployedAt": "2026-12-28T02:08:56Z",
   "previous": {
-    "tree": "6b8654920b47207153b983ccb904de55f77120eb",
+    "tree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
     "changed": [
-      "README.md",
-      "index.html",
-      "receiver-pickleball-core.js",
-      "receiver-pickleball.js"
+      "badminton/BadmintonLooks.webp",
+      "badminton/BadmintonRoster.webp"
     ]
   },
   "earlier": [
     {
+      "tree": "6b8654920b47207153b983ccb904de55f77120eb",
+      "changed": [
+        "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "index.html",
+        "receiver-pickleball-core.js",
+        "receiver-pickleball.js"
+      ]
+    },
+    {
       "tree": "a189aab89d9770ba55a2cbce77d12f1325c47f42",
       "changed": [
         "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
         "index.html",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
@@ -56,30 +67,6 @@
         "receiver-boxing-core.js",
         "receiver-boxing.js",
         "receiver-game.js",
-        "receiver-pickleball-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js"
-      ]
-    },
-    {
-      "tree": "73cbbccd0aa7a26984bd66f0f805fefb13324c1a",
-      "changed": [
-        "README.md",
-        "badminton/BadmintonLooks.webp",
-        "badminton/BadmintonRoster.webp",
-        "badminton/looks.json",
-        "index.html",
-        "penalties/PenaltyPeople.webp",
-        "penalties/manifest.json",
-        "penalties/small/PenaltyPeople.webp",
-        "receiver-badminton-core.js",
-        "receiver-badminton-looks.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-game.js",
-        "receiver-penalties-core.js",
-        "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
