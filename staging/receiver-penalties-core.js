@@ -16,6 +16,9 @@
   const JUMP = 160;
   // Two frames this dark are the cut between two kicks: nothing is drawn between them.
   const UNSEEN = 0.8;
+  // Northern Lights' own photographs (iOS and Android SoccerStadium.files), and what RallyAurora calls each view.
+  const NORTHERN = { PenaltyGoal: "NorthernGoal", PenaltyGoalmouth: "NorthernGoalmouth", PenaltyGoalmouthLeft: "NorthernGoalmouthLeft", PenaltyGoalmouthRight: "NorthernGoalmouthRight" };
+  const SKY = { PenaltyGoal: "striker", PenaltyGoalmouth: "keeper" };
 
   // The game's own playout is pickleball's (its clock, its delay and how it follows the arrivals), so the shootout is no
   // further behind the phone than pickleball. Asked for when it is needed: this file may load before that one.
@@ -76,10 +79,13 @@
         if (plate && plate.name === "PenaltyGoal" && kit[3] && (op.k === "t" || op.k === "b" || op.name === "PenaltyGoalNet")) op.outfit = kit;
       }
     }
-    return {
-      n: number(message.n) || 0, s: message.s, o: [], h: message.h && typeof message.h === "object" ? message.h : undefined, skipped,
-      scene: { plate: plate ? plate.name : null, camera: { x: c[0] / 100, y: c[1] / 100, scale: c[2] / 100000 }, ops }
-    };
+    const scene = { plate: plate ? plate.name : null, camera: { x: c[0] / 100, y: c[1] / 100, scale: c[2] / 100000 }, ops };
+    // Optional sender stadium: version, motion and milliseconds since the goal, or -1. Anything else is the classic one.
+    const sky = message.stadium;
+    if (Array.isArray(sky) && sky.length === 3 && sky[0] === 1 && (sky[1] === 0 || sky[1] === 1) && Number.isInteger(sky[2]) && sky[2] >= -1 && sky[2] <= 60000) {
+      scene.stadium = { moving: sky[1] === 1, since: sky[2] < 0 ? -1 : sky[2] / 1000 };
+    }
+    return { n: number(message.n) || 0, s: message.s, o: [], h: message.h && typeof message.h === "object" ? message.h : undefined, skipped, scene };
   }
 
   // MARK: Between two frames
@@ -184,7 +190,10 @@
     }
     const dark = lerp(fade(a), fade(b), u);
     if (dark > 0.004) ops.push({ k: "d", alpha: dark });
-    return { plate: a.plate, camera: { x: lerp(a.camera.x, b.camera.x, u), y: lerp(a.camera.y, b.camera.y, u), scale: lerp(a.camera.scale, b.camera.scale, u) }, ops };
+    const scene = { plate: a.plate, camera: { x: lerp(a.camera.x, b.camera.x, u), y: lerp(a.camera.y, b.camera.y, u), scale: lerp(a.camera.scale, b.camera.scale, u) }, ops };
+    const sky = u < 0.5 ? a.stadium : b.stadium;
+    if (sky) scene.stadium = a.stadium && b.stadium && a.stadium.since >= 0 && b.stadium.since >= a.stadium.since ? { moving: sky.moving, since: lerp(a.stadium.since, b.stadium.since, u) } : sky;
+    return scene;
   }
 
   function createPlayout() { return pickleball().createPlayout(); }
@@ -434,12 +443,15 @@
 
   // Paints a scene on a canvas `width` x `height`. `pictures`: {plate(name), posts(name), layer(name), sheet(name)} each a
   // picture {image, width, height} or null, {manifest, set} and {brushes}. What had no picture is returned, by name.
+  // For Northern Lights, northern(name) is its picture for a classic one or null, and `seconds` the aurora's clock, null for
+  // a still sky.
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = scene.camera.scale * width / STAGE.width, X = scene.camera.x * width / STAGE.width, Y = scene.camera.y * height / STAGE.height;
     const manifest = pictures.manifest || {}, set = pictures.set;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    const spec = scene.plate && manifest.plates ? manifest.plates[scene.plate] : null, plate = spec ? pictures.plate(scene.plate) : null;
+    const northern = (name) => (scene.stadium && pictures.northern ? pictures.northern(name) : null);
+    const spec = scene.plate && manifest.plates ? manifest.plates[scene.plate] : null, plate = spec ? northern(scene.plate) || pictures.plate(scene.plate) : null;
     // The canvas has no clear pixels: what the plate doesn't cover is painted first.
     const covers = plate && X <= 0.5 && Y <= 0.5 && X + spec.size[0] * k >= width - 0.5 && Y + spec.size[1] * k >= height - 0.5;
     if (!covers) { ctx.fillStyle = rgba(DARK, 1); ctx.fillRect(0, 0, width, height); }
@@ -449,10 +461,11 @@
           if (!plate) { missing.push(op.name); break; }
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
           ctx.drawImage(plate.image, 0, 0, plate.width, plate.height, X, Y, spec.size[0] * k, spec.size[1] * k);
+          if (root.RallyAurora && scene.stadium && scene.stadium.moving && northern(scene.plate)) root.RallyAurora.draw(ctx, SKY[scene.plate], X, Y, spec.size[0] * k, spec.size[1] * k, pictures.seconds, scene.stadium.since);
           break;
         case "n": {
           if (!(op.alpha > 0.01)) break;
-          const layer = pictures.layer(op.name);
+          const layer = northern(op.name) || pictures.layer(op.name);
           if (!layer) { missing.push(op.name); break; }
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = share(op.alpha);
           ctx.drawImage(layer.image, 0, 0, layer.width, layer.height, op.x * k + X, op.y * k + Y, op.w * k, op.h * k);
@@ -579,6 +592,15 @@
     return { key: "PenaltyPeople", url: manifest.sets[plan.set].folder + "PenaltyPeople.webp", width, height };
   }
 
+  // Northern Lights' files, beside the shootout's folder, each decoded no larger than the picture it stands in for. Not part
+  // of `files`: they are fetched only for a phone that plays there.
+  function northernFiles(manifest, plan) {
+    return Object.keys(NORTHERN).map((name) => {
+      const size = manifest.plates[name] ? manifest.plates[name][plan.set].size : manifest.layers[name][plan.set];
+      return { key: NORTHERN[name], url: "../aurora/" + NORTHERN[name] + ".webp", width: Math.max(1, Math.round(size[0] * plan.resize)), height: Math.max(1, Math.round(size[1] * plan.resize)), fit: plan.set !== "full" };
+    });
+  }
+
   // Every file of a plan, what a shootout opens with first: [{key, url, width, height}] (the size it is decoded at).
   function files(manifest, plan) {
     const folder = manifest.sets[plan.set].folder, out = [];
@@ -601,5 +623,5 @@
     return current;
   }
 
-  return { VERSION, LETTERS, STAGE, DARK, JUMP, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
+  return { VERSION, LETTERS, STAGE, DARK, JUMP, NORTHERN, northernFiles, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
 });

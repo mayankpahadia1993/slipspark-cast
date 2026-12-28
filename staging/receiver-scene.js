@@ -4186,6 +4186,17 @@
             if (top.bounds) grow(top.bounds, box, scale, filters.blur * scale * 3);
             break;
           }
+          case "aurora": {
+            const m = op[4];
+            if (!window.RallyAurora || !Array.isArray(m) || m.length !== 6 || !m.every(Number.isFinite)) break;
+            begin(c, frame, op[1], "source-over", op[7], scale);
+            c.setTransform(m[0]*scale/10000, m[1]*scale/10000, m[2]*scale/10000, m[3]*scale/10000,
+              m[4]*scale/10, m[5]*scale/10);
+            window.RallyAurora.draw(c, op[3], 0, 0, 1280, 720, op[5]/1000, op[6]/1000);
+            c.restore();
+            if (top.bounds) top.bounds.full = true;
+            break;
+          }
           case "B": {
             // The live batter's own commands, filters and clips, where the
             // frame drawn ahead left room for it.

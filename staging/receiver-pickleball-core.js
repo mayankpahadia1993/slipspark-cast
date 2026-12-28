@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.RallycadePickleballCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
   // Pickleball on the TV (receiver 74, Oct 27 2026; docs/design/CAST_SCENE.md
@@ -40,7 +40,7 @@
   // Night Court; a number past the list (a newer phone's court) draws the classic court. Since Dec 1 2026 each venue's
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
-    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-", "venue-northern-lights-"];
   // (Receiver 129) Side by Side on a Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) draws in the weak
   // plan: one opaque canvas that draws the two half courts' photographs itself. With the photographs as layers of their
   // own the Guest Room TV's Ultra drew a 90-second Side by Side stream at 25.7 a second (19.2 at worst, the 90th-percentile
@@ -477,10 +477,25 @@
     ctx.restore();
   }
 
+  // Northern Lights (10): its aurora moves over the photograph, behind the players and the ball, and brightens after a
+  // point (RallyAurora, the same drawing as the cricket ground's).
+  const AURORA_COURT = 10;
+  // Where a "P" op's aurora draws (stage points), or null: cleared each frame, as the weather is.
+  function auroraBounds(op) {
+    return op && op.kind === "P" && op.court === AURORA_COURT ? { x: op.x, y: op.y, w: op.w, h: op.h } : null;
+  }
+  // The aurora's time (`seconds`, the TV's own clock) and the seconds since the last point, from the HUD's `pt` (the
+  // phone's clock, as `moment` is; none from a phone that has not scored: -1). Null, the photograph alone, when the
+  // phone's player asked for less motion (`rm`).
+  function auroraView(h, moment, seconds) {
+    if (h && h.rm === 1) return null;
+    return { seconds, since: h && Number.isFinite(h.pt) && moment >= h.pt ? (moment - h.pt) / 1000 : -1 };
+  }
+
   // Returns how many sprites it could not draw (pictures not loaded).
   // `tallPlate`: the tall photograph, for a "P" that names it and the "N" (its
-  // net) after it.
-  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0) {
+  // net) after it. `aurora`: auroraView's, null for none (a weak dongle, less motion).
+  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0, aurora = null) {
     let missing = 0;
     let clipped = false;
     const widePlate = plate;
@@ -501,6 +516,7 @@
             else { ctx.fillStyle = "rgb(26,77,153)"; ctx.fillRect(op.x, op.y, op.w, op.h); }
           }
           drawWeather(ctx, op, weatherTime);
+          if (aurora && op.court === AURORA_COURT) root.RallyAurora?.draw(ctx, op.tall ? "tall" : "wide", op.x, op.y, op.w, op.h, aurora.seconds, aurora.since);
           break;
         case "S":
           ctx.fillStyle = rgba([0, 0, 0], op.a);
@@ -778,7 +794,7 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, AURORA_COURT, auroraBounds, auroraView, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
     bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet, printSheet
   };

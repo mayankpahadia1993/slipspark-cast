@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 184;
+  const RECEIVER_VERSION = 185;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1024,16 +1024,17 @@
         missing = drawWeak(ops, !!halves);
       } else {
         const k = canvas.width / core.STAGE.width;
+        const aurora = reducedWeather ? null : core.auroraView(shown.hud, shown.moment, performance.now() / 1000);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         // Clear only where the last frame drew (the photograph is its own layer).
         const clear = lastDrawn;
         if (clear) ctx.clearRect(Math.floor(clear.x * k) - 1, Math.floor(clear.y * k) - 1, Math.ceil(clear.w * k) + 3, Math.ceil(clear.h * k) + 3);
         else ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime());
-        // The weather is drawn on this canvas each frame over the whole court: cleared next frame with the rest (Dec 1
-        // 2026, Thunder Basin's rain piled up into white columns while only the players' and the ball's places cleared).
-        lastDrawn = union(ops.map((op) => op.kind === "P" ? core.weatherBounds(op) : op.kind === "V" ? null : core.opBounds(op)));
+        missing = core.drawOps(ctx, ops, picture, plate && (canvasPlate || plate), false, tallPlate && (canvasTall || tallPlate), nightPlateFor(ops, false), nightPlateFor(ops, true), ballAtlas, venueSource, weatherTime(), aurora);
+        // The weather and the aurora are drawn on this canvas each frame over the whole court: cleared next frame with the rest
+        // (Dec 1 2026, Thunder Basin's rain piled up into white columns while only the players' and the ball's places cleared).
+        lastDrawn = union(ops.map((op) => op.kind === "P" ? core.weatherBounds(op) || (aurora && core.auroraBounds(op)) : op.kind === "V" ? null : core.opBounds(op)));
       }
       stats.missing += missing;
       renderHUD(core.hudView(shown.hud, shown.moment));
