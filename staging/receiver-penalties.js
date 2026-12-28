@@ -182,7 +182,12 @@
         if (mine !== epoch) return;
         manifest = json;
         plan = currentMemoryPlan();
-        const list = core.files(manifest, plan);
+        // The wide photos replace the regular pair in the decode budget, even on the smallest Cast.
+        const home = core.stadiumFiles(manifest, plan, 0);
+        const list = core.files(manifest, plan).map(file => {
+          const wide = home.find(photo => photo.name === file.key);
+          return wide ? Object.assign({}, wide, { key:file.key }) : file;
+        });
         let next = 0, missing = 0;
         const one = () => {
           if (next >= list.length || mine !== epoch) return Promise.resolve();
@@ -200,6 +205,7 @@
         return Promise.all([one(), one(), one(), one()]).then(() => {
           if (mine !== epoch) return;
           loadedAt = now(); failed = missing;
+          loadStadium(latestSky);
           send({ t: "loaded", ms: Math.round(loadedAt - started), files: list.length, missing, mb: heldMB(), plan: plan.name });
         });
       }).catch((error) => {
@@ -215,7 +221,8 @@
       get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, get brushes() { return brushes; },
       plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => held.get(name) || null,
       // A weak dongle keeps the aurora's sky still, as pickleball's does.
-      northern: (name) => held.get(core.NORTHERN[name]) || null, get seconds() { return weak ? null : now() / 1000; }
+      stadium: (_, name) => held.get(name) || null,
+      get seconds() { return weak || activeGround !== 1 ? null : now() / 1000; }
     };
 
     // Receiver 83's rule: a TV that waits for a game (`waitForGame`) fetches only the one the player is in.
@@ -250,29 +257,43 @@
         lastKey = ""; stillKey = "";
       }).catch(error => { if (mine === epoch) report("people", error); });
     }
-    // Northern Lights, fetched for the first phone that plays there and kept with the rest: its four photographs, all or
-    // none, so a TV without one keeps the whole classic stadium. `northern`: null, "coming" or "done". `night`: the last
-    // frame was played there.
-    let northern = null, night = false;
-    function loadNorthern() {
-      if (northern || !manifest || !plan || !wanted) return;
-      northern = "coming";
-      const mine = epoch;
+    // Load only the current stadium and publish both views together. A late response from the
+    // previous match must never replace the new ground or keep an extra set of bitmaps alive.
+    let currentGround = 0, activeGround = 0, incoming = null, latestSky = null;
+    function loadStadium(stadium) {
+      latestSky = stadium;
+      const index = core.ground(stadium);
+      if (currentGround === index || loadedAt === null || !manifest || !plan || !wanted) return;
+      currentGround = index;
+      if (index === activeGround) { incoming = null; return; }
+      const request = incoming = {};
       let failure = null;
-      Promise.all(core.northernFiles(manifest, plan).map((file) => get(file.url, "blob", 1).then((blob) => (mine === epoch ? decode(blob, file) : null))
-        .then((picture) => ({ key: file.key, picture })).catch((error) => { failure = failure || error; return { key: file.key, picture: null }; }))).then((list) => {
+      Promise.all(core.stadiumFiles(manifest, plan, index).map((file) => get(file.url, "blob", 1)
+        .then((blob) => incoming === request ? decode(blob, file) : null)
+        .then((picture) => ({ key: file.name, picture }))
+        .catch((error) => { failure = failure || error; return { picture: null }; }))).then((list) => {
         const came = list.filter((one) => one.picture);
-        if (mine !== epoch || came.length < list.length) came.forEach((one) => close(one.picture));
-        if (mine !== epoch) return;
-        northern = "done";
+        if (request !== incoming || came.length < list.length) came.forEach((one) => close(one.picture));
+        if (request !== incoming) return;
+        incoming = null;
         generation += 1;
-        if (came.length < list.length) { report("stadium", failure); return; }
-        for (const one of came) { held.set(one.key, one.picture); heldBytes += one.picture.width * one.picture.height * 4; }
+        if (came.length < list.length) {
+          report("stadium", failure);
+          if (activeGround !== 0 && index !== 0) loadStadium(null);
+          return;
+        }
+        activeGround = index;
+        for (const one of came) {
+          const old = held.get(one.key);
+          if (old) { heldBytes -= old.width * old.height * 4; close(old); }
+          held.set(one.key, one.picture);
+          heldBytes += one.picture.width * one.picture.height * 4;
+        }
         came.forEach((one) => warm(one.picture));
       });
     }
     function letGo() {
-      askedForPeople = false; northern = null; night = false;
+      askedForPeople = false; currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
       brushes = null;
       epoch += 1;
       held.forEach(close);
@@ -352,7 +373,7 @@
       if (stats.lastDraw !== null) stats.draws.push(local - stats.lastDraw);
       stats.lastDraw = local; stats.stale = shown.stale; stats.queue = shown.ahead;
       // The match shows once every picture is in (or will not come), its own stadium's too while the phone still waits.
-      const comes = scene.stadium && northern !== "done" && matchAt !== null && now() - matchAt < START.cap;
+      const comes = incoming && matchAt !== null && now() - matchAt < START.cap;
       if (!drawn && loadedAt !== null && !comes) { drawn = true; applyView(); }
       return true;
     }
@@ -361,10 +382,10 @@
     function paintStill() {
       if (!ctx || view === "off" || (view === "match" && drawn) || (view === "result" && lastKey)) return;
       sizeCanvas();
-      const lit = night && held.has(core.NORTHERN.PenaltyGoal), key = (lit ? "night" : held.has("PenaltyGoal") ? "goal" : "dark") + ":" + canvas.width;
+      const key = currentGround + ":" + generation + ":" + held.has("PenaltyGoal") + ":" + canvas.width;
       if (key === stillKey) return;
       stillKey = key;
-      if (manifest && held.has("PenaltyGoal")) core.paint(ctx, Object.assign(core.emptyScene(manifest), lit ? { stadium: { moving: false, since: -1 } } : {}), canvas.width, canvas.height, pictures);
+      if (manifest && held.has("PenaltyGoal")) core.paint(ctx, Object.assign(core.emptyScene(manifest), latestSky ? { stadium: latestSky } : {}), canvas.width, canvas.height, pictures);
       else { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = "rgb(" + core.DARK.join(",") + ")"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
     }
 
@@ -549,8 +570,7 @@
           const decoded = core.decodeFrame(message);
           if (!decoded) return;
           if ((Number.isInteger(message.look) && message.look >= 0 && message.look < 128) || (Array.isArray(message.outfit) && message.outfit.length === 6)) loadPeople();
-          night = !!decoded.scene.stadium;
-          if (night) loadNorthern();
+          loadStadium(decoded.scene.stadium);
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {

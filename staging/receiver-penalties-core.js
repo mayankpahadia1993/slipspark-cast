@@ -16,8 +16,9 @@
   const JUMP = 160;
   // Two frames this dark are the cut between two kicks: nothing is drawn between them.
   const UNSEEN = 0.8;
-  // Northern Lights' own photographs (iOS and Android SoccerStadium.files), and what RallyAurora calls each view.
-  const NORTHERN = { PenaltyGoal: "NorthernGoal", PenaltyGoalmouth: "NorthernGoalmouth", PenaltyGoalmouthLeft: "NorthernGoalmouthLeft", PenaltyGoalmouthRight: "NorthernGoalmouthRight" };
+  // Stable sender indexes. Select only bundled files, never a user-supplied path.
+  const GROUNDS = ["classic", "northern-lights"];
+  const ground = (stadium) => stadium ? stadium.ground || 1 : 0;
   const SKY = { PenaltyGoal: "striker", PenaltyGoalmouth: "keeper" };
 
   // The game's own playout is pickleball's (its clock, its delay and how it follows the arrivals), so the shootout is no
@@ -80,10 +81,13 @@
       }
     }
     const scene = { plate: plate ? plate.name : null, camera: { x: c[0] / 100, y: c[1] / 100, scale: c[2] / 100000 }, ops };
-    // Optional sender stadium: version, motion and milliseconds since the goal, or -1. Anything else is the classic one.
+    // Optional sender stadium: venue, motion and milliseconds since the goal, or -1. Anything else is the classic one.
     const sky = message.stadium;
     if (Array.isArray(sky) && sky.length === 3 && sky[0] === 1 && (sky[1] === 0 || sky[1] === 1) && Number.isInteger(sky[2]) && sky[2] >= -1 && sky[2] <= 60000) {
       scene.stadium = { moving: sky[1] === 1, since: sky[2] < 0 ? -1 : sky[2] / 1000 };
+    } else if (Array.isArray(sky) && sky.length === 3 && Number.isInteger(sky[0]) && sky[0] > 1 &&
+               sky[0] < GROUNDS.length && sky[1] === 0 && sky[2] === -1) {
+      scene.stadium = { ground: sky[0], moving: false, since: -1 };
     }
     return { n: number(message.n) || 0, s: message.s, o: [], h: message.h && typeof message.h === "object" ? message.h : undefined, skipped, scene };
   }
@@ -443,15 +447,16 @@
 
   // Paints a scene on a canvas `width` x `height`. `pictures`: {plate(name), posts(name), layer(name), sheet(name)} each a
   // picture {image, width, height} or null, {manifest, set} and {brushes}. What had no picture is returned, by name.
-  // For Northern Lights, northern(name) is its picture for a classic one or null, and `seconds` the aurora's clock, null for
-  // a still sky.
+  // stadium(index, plate) returns a complete wide photograph or null. A null clock keeps the sky still.
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = scene.camera.scale * width / STAGE.width, X = scene.camera.x * width / STAGE.width, Y = scene.camera.y * height / STAGE.height;
     const manifest = pictures.manifest || {}, set = pictures.set;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    const northern = (name) => (scene.stadium && pictures.northern ? pictures.northern(name) : null);
-    const spec = scene.plate && manifest.plates ? manifest.plates[scene.plate] : null, plate = spec ? northern(scene.plate) || pictures.plate(scene.plate) : null;
+    const wide = pictures.stadium && pictures.stadium(ground(scene.stadium), scene.plate);
+    const spec = scene.plate && manifest.plates ? manifest.plates[scene.plate] : null, plate = spec ? wide || pictures.plate(scene.plate) : null;
+    const keeper = scene.plate === "PenaltyGoalmouth";
+    const side = wide ? (keeper ? 520 : 256) : 0, top = wide ? 155 : 0;
     // The canvas has no clear pixels: what the plate doesn't cover is painted first.
     const covers = plate && X <= 0.5 && Y <= 0.5 && X + spec.size[0] * k >= width - 0.5 && Y + spec.size[1] * k >= height - 0.5;
     if (!covers) { ctx.fillStyle = rgba(DARK, 1); ctx.fillRect(0, 0, width, height); }
@@ -460,12 +465,15 @@
         case "p":
           if (!plate) { missing.push(op.name); break; }
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
-          ctx.drawImage(plate.image, 0, 0, plate.width, plate.height, X, Y, spec.size[0] * k, spec.size[1] * k);
-          if (root.RallyAurora && scene.stadium && scene.stadium.moving && northern(scene.plate)) root.RallyAurora.draw(ctx, SKY[scene.plate], X, Y, spec.size[0] * k, spec.size[1] * k, pictures.seconds, scene.stadium.since);
+          ctx.drawImage(plate.image, 0, 0, plate.width, plate.height, X - side * k, Y - top * k, (spec.size[0] + 2 * side) * k, (spec.size[1] + top) * k);
+          if (wide && root.RallyAurora && scene.stadium && scene.stadium.moving) {
+            root.RallyAurora.draw(ctx, SKY[scene.plate], X, Y - top * k, spec.size[0] * k, spec.size[1] * (1 + top / (keeper ? 282 : 133)) * k, pictures.seconds, scene.stadium.since);
+          }
           break;
         case "n": {
           if (!(op.alpha > 0.01)) break;
-          const layer = northern(op.name) || pictures.layer(op.name);
+          if (wide && (op.name === "PenaltyGoalmouthLeft" || op.name === "PenaltyGoalmouthRight")) break;
+          const layer = pictures.layer(op.name);
           if (!layer) { missing.push(op.name); break; }
           ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = share(op.alpha);
           ctx.drawImage(layer.image, 0, 0, layer.width, layer.height, op.x * k + X, op.y * k + Y, op.w * k, op.h * k);
@@ -592,12 +600,14 @@
     return { key: "PenaltyPeople", url: manifest.sets[plan.set].folder + "PenaltyPeople.webp", width, height };
   }
 
-  // Northern Lights' files, beside the shootout's folder, each decoded no larger than the picture it stands in for. Not part
-  // of `files`: they are fetched only for a phone that plays there.
-  function northernFiles(manifest, plan) {
-    return Object.keys(NORTHERN).map((name) => {
-      const size = manifest.plates[name] ? manifest.plates[name][plan.set].size : manifest.layers[name][plan.set];
-      return { key: NORTHERN[name], url: "../aurora/" + NORTHERN[name] + ".webp", width: Math.max(1, Math.round(size[0] * plan.resize)), height: Math.max(1, Math.round(size[1] * plan.resize)), fit: plan.set !== "full" };
+  // Two lazy photographs per stadium. Their decoded area stays within the classic budget.
+  function stadiumFiles(manifest, plan, index) {
+    return Object.keys(SKY).map((name) => {
+      const size = manifest.plates[name][plan.set].size, keeper = name === "PenaltyGoalmouth";
+      const key = GROUNDS[index] + "-" + name.slice(7);
+      const aspect = (keeper ? 2712 : 2184) / 1096;
+      const height = Math.max(1, Math.floor(Math.sqrt(size[0] * size[1] / aspect) * plan.resize));
+      return { key, name, url: "../aurora/" + key + ".webp", width: Math.floor(aspect * height), height, fit: plan.set !== "full" };
     });
   }
 
@@ -623,5 +633,5 @@
     return current;
   }
 
-  return { VERSION, LETTERS, STAGE, DARK, JUMP, NORTHERN, northernFiles, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
+  return { VERSION, LETTERS, STAGE, DARK, JUMP, GROUNDS, ground, stadiumFiles, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
 });
