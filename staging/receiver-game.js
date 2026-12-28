@@ -627,11 +627,12 @@
     return {
       game,
       // On a TV: its own channel, beside the other games'.
-      cast(context, options, system) {
+      cast(context, options, system, acceptsChannel = () => true) {
         let sender = null, gone = 0;
         say = (message) => { if (sender) context.sendCustomMessage(spec.namespace, sender, message); };
         options.customNamespaces[spec.namespace] = system.MessageType.JSON;
         context.addCustomMessageListener(spec.namespace, (event) => {
+          if (!acceptsChannel(event)) return;
           sender = event.senderId;
           window.clearTimeout(gone);
           const next = spec.core.gameAfter(page.current(), event.data);

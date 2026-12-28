@@ -1,18 +1,37 @@
 {
   "environment": "staging",
-  "commit": "2db10291649b5067550c93e1d3e1ac6b532ba71a",
-  "subject": "Stage only the two #1370 Badminton sheets over the live tester receiver",
-  "receiverTree": "53be244c5db5273875a7b452894822b134620156",
-  "revision": 182,
-  "deployedAt": "2026-12-28T02:08:56Z",
+  "commit": "5172f67fcf703c452946195beb50de306e50a463",
+  "subject": "Keep live deliveries and court replies with the playing phone on a shared Chromecast",
+  "receiverTree": "6b2ad50a6edb8cee84f8dfd979b6af937bf73bbf",
+  "revision": 183,
+  "deployedAt": "2026-12-28T02:51:07Z",
   "previous": {
-    "tree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
+    "tree": "53be244c5db5273875a7b452894822b134620156",
     "changed": [
-      "badminton/BadmintonLooks.webp",
-      "badminton/BadmintonRoster.webp"
+      "README.md",
+      "index.html",
+      "receiver-game.js",
+      "receiver-penalties.js",
+      "receiver-pickleball.js",
+      "receiver-shared.js",
+      "receiver.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "b0dada8b946ea0ba1c5bf779aab97c318a77dbb9",
+      "changed": [
+        "README.md",
+        "badminton/BadmintonLooks.webp",
+        "badminton/BadmintonRoster.webp",
+        "index.html",
+        "receiver-game.js",
+        "receiver-penalties.js",
+        "receiver-pickleball.js",
+        "receiver-shared.js",
+        "receiver.js"
+      ]
+    },
     {
       "tree": "6b8654920b47207153b983ccb904de55f77120eb",
       "changed": [
@@ -20,8 +39,12 @@
         "badminton/BadmintonLooks.webp",
         "badminton/BadmintonRoster.webp",
         "index.html",
+        "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball-core.js",
-        "receiver-pickleball.js"
+        "receiver-pickleball.js",
+        "receiver-shared.js",
+        "receiver.js"
       ]
     },
     {
@@ -31,9 +54,13 @@
         "badminton/BadmintonLooks.webp",
         "badminton/BadmintonRoster.webp",
         "index.html",
+        "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver-shared.js",
+        "receiver.js"
       ]
     },
     {
@@ -48,29 +75,13 @@
         "receiver-badminton-looks.js",
         "receiver-boxing.js",
         "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
         "receiver-scene.js",
-        "receiver-tv-game.js"
-      ]
-    },
-    {
-      "tree": "d04dba0b82cb22a5c4afbd7a449c84fbd0057224",
-      "changed": [
-        "README.md",
-        "badminton/BadmintonLooks.webp",
-        "badminton/BadmintonRoster.webp",
-        "badminton/looks.json",
-        "index.html",
-        "receiver-badminton-core.js",
-        "receiver-badminton-looks.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-game.js",
-        "receiver-pickleball-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js"
+        "receiver-shared.js",
+        "receiver-tv-game.js",
+        "receiver.js"
       ]
     }
   ]

@@ -598,6 +598,7 @@
     let reportFailure = () => {};
     // Receiver 63: one phone owns the TV when a room shares it (receiver-shared.js).
     const sharedTV = window.RallycadeSharedTV ? window.RallycadeSharedTV.createSharedTV() : null;
+    const acceptsChannel = (event) => !sharedTV || sharedTV.acceptsChannel(event.senderId, event.data);
     const drawState = (data) => {
       try { render(core.parseMessage(data)); } catch (error) { reportFailure("render", error); }
     };
@@ -628,6 +629,7 @@
     if (player) {
       reportFailure = player.report;
       context.addCustomMessageListener(videoModule.NAMESPACE, (event) => {
+        if (!acceptsChannel(event)) return;
         videoSender = event.senderId;
         try { player.handle(event.data); } catch (error) { player.report("handle", error); }
       });
@@ -644,7 +646,7 @@
         // A snapshot goes back to whoever asked (a test bench beside the
         // phone), which never becomes the stadium's sender.
         if (event.data && event.data.t === "card") {
-          if (cardView) cardView.receive(event.data);
+          if (acceptsChannel(event) && cardView) cardView.receive(event.data);
           return;
         }
         if (event.data && event.data.t === "snap") {
@@ -721,7 +723,7 @@
       const music = musicModule.createPlayer({ audio, ready,
         send: (sender, message) => context.sendCustomMessage(musicModule.NAMESPACE, sender, message) });
       options.customNamespaces[musicModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
-      context.addCustomMessageListener(musicModule.NAMESPACE, event => music.handle(event.senderId, event.data));
+      context.addCustomMessageListener(musicModule.NAMESPACE, event => { if (acceptsChannel(event)) music.handle(event.senderId, event.data); });
       context.addEventListener(window.cast.framework.system.EventType.SENDER_DISCONNECTED, event => music.disconnected(event.senderId));
       context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => music.stop());
       window.addEventListener("pagehide", () => music.stop());
@@ -732,6 +734,7 @@
       sendPickleball = (message) => { if (pickleballSender) context.sendCustomMessage(pickleballModule.NAMESPACE, pickleballSender, message); };
       options.customNamespaces[pickleballModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
       context.addCustomMessageListener(pickleballModule.NAMESPACE, (event) => {
+        if (!acceptsChannel(event)) return;
         pickleballSender = event.senderId;
         window.clearTimeout(pickleballGone);
         // Receiver 83: a pickleball view (its setup's ready card, the match, its result) or frame is pickleball selected.
@@ -756,6 +759,7 @@
       sendBoxing = (message) => { if (boxingSender) context.sendCustomMessage(boxingModule.NAMESPACE, boxingSender, message); };
       options.customNamespaces[boxingModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
       context.addCustomMessageListener(boxingModule.NAMESPACE, (event) => {
+        if (!acceptsChannel(event)) return;
         boxingSender = event.senderId;
         window.clearTimeout(boxingGone);
         // A boxing view (its ready card, the round, its result) or frame is boxing chosen; its view going off while
@@ -774,8 +778,8 @@
     }
     options.disableIdleTimeout = true;
     options.skipPlayersLoad = true;
-    if (penalties) penalties.cast(context, options, window.cast.framework.system);
-    if (badminton) badminton.cast(context, options, window.cast.framework.system);
+    if (penalties) penalties.cast(context, options, window.cast.framework.system, acceptsChannel);
+    if (badminton) badminton.cast(context, options, window.cast.framework.system, acceptsChannel);
     options.statusText = "RallyCade is ready";
     context.setApplicationState("RallyCade is ready");
     context.start(options);

@@ -612,11 +612,12 @@
     return {
       penalties,
       // On a TV: its own channel, beside the other games'.
-      cast(context, options, system) {
+      cast(context, options, system, acceptsChannel = () => true) {
         let sender = null, gone = 0;
         say = (message) => { if (sender) context.sendCustomMessage(NAMESPACE, sender, message); };
         options.customNamespaces[NAMESPACE] = system.MessageType.JSON;
         context.addCustomMessageListener(NAMESPACE, (event) => {
+          if (!acceptsChannel(event)) return;
           sender = event.senderId;
           window.clearTimeout(gone);
           const next = window.RallycadePenaltiesCore.gameAfter(page.current(), event.data);
