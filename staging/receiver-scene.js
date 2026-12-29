@@ -683,7 +683,7 @@
       // first frame's, so all are in and warmed before the first ball.
       if (cutOf(key)) return 2;
       if (/^bowler-end-(inset|batter-stance|keeper-crouch)-/.test(key)) return 2;
-      if (/^bowler-end-/.test(key)) return 8;
+      if (/^bowler-end-/.test(key)) return 9;
       // The ground the hello named is the stadium photo; its views (receiver 82) come where the classic inset (2) and
       // outfield (5) would; another ground's pictures wait for a frame that draws them.
       if (/^ground-/.test(key)) {
@@ -693,29 +693,34 @@
       }
       if (/^stadium-/.test(key)) return 0;
       if (/^stroke-/.test(key)) return 1;
-      // Decode the rotating views with the bowling action, after the inset and
-      // its kit masks get their slots and before startup rehearsal finishes.
-      if (/^batting-/.test(key)) return 3;
       if (preloadKit && key.indexOf("kit-" + preloadKit + "-") === 0) return 1;
       if (helloPieces.has(key)) return 1;
       if (/^bowler-11-/.test(key)) return 2;
+      // Keep the two front views between the opening inset (including
+      // ground-specific views) and the run-up, regardless of manifest order.
+      if (/^fielder-front(Quarter)?-idle-/.test(key)) return 2.5;
       if (/^bowler-/.test(key)) return 3;
       if (/^fielder-[A-Za-z]+-idle-/.test(key)) return 4;
       if (/^field-(real-)?outfield-/.test(key)) return 5;
+      // A fielder runs and takes the ball before posing with it.
+      if (/^fielder-[A-Za-z]+-holding-/.test(key)) return 7;
       if (/^fielder-/.test(key)) return 6;
       // A hello that names no kit (Android): any kit's cached pieces may be the batter's.
       if (/^kit-/.test(key) && !preloadKit) return 6;
-      return 7;
+      // Older senders still need all rotating views before rehearsal. Queue
+      // these after the field so they cannot delay a chase by 61 downloads.
+      if (/^batting-/.test(key)) return 8;
+      return 9;
     }
     // Receiver 77 (d6ne64t0): the start's pictures, every one the stadium
-    // and the rehearsal draw (ranks 0-6: the stadium, the batter and his
-    // kit, the inset's atlases, the bowlers, the fielders, the outfield).
+    // and the rehearsal draw (ranks 0-8: the stadium, the batter and his
+    // kit, the inset's atlases, the bowlers, the fielders, the outfield and legacy views).
     // The rest (the practice lane, and pictures earlier casts left in the
     // TV's cache: other kits' pieces) waits while the rehearsal draws and
     // while the stadium is on (`restWaits`: loaded during play on the
     // Ultra, they took its fourth to sixth seconds from 30 draws a second to
     // 8-17); a frame that wants one has it at once (`ensure`).
-    const START_RANK = 6;
+    const START_RANK = 8;
     function isStart(key) { return preloadRank(key) <= START_RANK; }
     function preloadBundled(kit, ground, views) {
       preloadKit = typeof kit === "string" && /^[a-z0-9-]{1,40}$/.test(kit) ? kit : null;
