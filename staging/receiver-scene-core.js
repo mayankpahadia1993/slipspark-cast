@@ -1574,6 +1574,28 @@
     };
   }
 
+  // Locker layers can saturate an Ultra even at 720p. A sustained run of
+  // slow *display* ticks during continuous play is different from a slow
+  // sender, a paused game or one cold picture. Keep the phone's pace and
+  // the original sheets. A fresh cast always tries 720p again.
+  function createDongleWatch() {
+    const rate = createRateWatch({ minFps: 22, strikes: 3 });
+    let last = null;
+    function reset() { last = null; rate.reset(); }
+    function frame(now, drew, plan, width) {
+      if (!drew || !plan || !plan.light || plan.weak || plan.why === "asked" || width <= 960 || width > CANVAS.narrow) {
+        if (last !== null) reset();
+        return null;
+      }
+      if (last !== null && now - last >= 250) reset();
+      last = now;
+      if (!rate.tick(now, true)) return null;
+      reset();
+      return { width: 960, adaptive: false, why: "slow-dongle", weak: false, light: true };
+    }
+    return { frame, reset };
+  }
+
   // MARK: Steady before the first ball (receiver 65)
   //
   // Oct 21 2026 (the owner: "worse at the start"; the batting-feel plan's TV
@@ -1918,7 +1940,7 @@
   return {
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
-    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
+    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, createDongleWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
     filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES

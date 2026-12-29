@@ -69,20 +69,28 @@
     const o = options || {};
     const core = scene();
     const watch = core.createRateWatch({ minFps: o.minFps || core.CANVAS.minFps });
+    const dongle = core.createDongleWatch();
     let narrowedPlan = null;
     return {
       watch,
       // One animation frame at `now` (ms), `drew` whether it drew, on a plan and canvas `canvasWidth` wide: true once,
       // when the canvas should narrow (as cricket's stadium: `plan.adaptive && canvas.width > CANVAS.narrow`).
       frame(now, drew, chosen, canvasWidth) {
-        if (narrowedPlan || !chosen || !chosen.adaptive || !(canvasWidth > core.CANVAS.narrow)) return false;
+        if (narrowedPlan || !chosen) return false;
+        const smaller = dongle.frame(now, drew, chosen, canvasWidth);
+        if (smaller) { narrowedPlan = smaller; return true; }
+        if (!chosen.adaptive || !(canvasWidth > core.CANVAS.narrow)) return false;
         if (!watch.tick(now, drew)) return false;
         narrowedPlan = { width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false };
         try { if (o.storage) o.storage.setItem(keys(o.game, o.pathname).own, JSON.stringify({ ua: String(o.ua || ""), width: core.CANVAS.narrow })); } catch (error) { /* measured again next cast */ }
         return true;
       },
       narrowed() { return narrowedPlan; },
-      reset() { watch.reset(); }
+      reset() {
+        watch.reset();
+        dongle.reset();
+        if (narrowedPlan && narrowedPlan.light) narrowedPlan = null;
+      }
     };
   }
 
@@ -96,6 +104,64 @@
 
   // A phone that opts in can wait 25 s. Keep five seconds for transport and a lost reply.
   const START = { cap: 3500, waitCap: 20000, fresh: 350, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+
+  // Start optional art on the first accepted packet, even when it arrives
+  // before the manifest. Keep at most one selection. Drawing never starts a
+  // fetch and no late completion may replace a newer match's pictures.
+  function createLocker({ fileFor, get, decode, close, came, failed }) {
+    let plan = null, wear = null, request = null, picture = null, extra = null, pending = false;
+    function same(a, b) {
+      return a === b || !!(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+    }
+    function clear() {
+      if (picture) close(picture);
+      request = picture = extra = null;
+      pending = false;
+    }
+    async function load(file) {
+      try {
+        const [art, blob] = await Promise.all([
+          file.info ? get(file.info, "json", 2) : null,
+          file.url ? get(file.url, "blob", 1) : null
+        ]);
+        if (request !== file) return;
+        const next = blob ? await decode(blob, file) : null;
+        if (request !== file) { if (next) close(next); return; }
+        pending = false;
+        picture = next;
+        extra = { art, image: next && next.image };
+        came(next);
+      } catch (error) {
+        if (request !== file) return;
+        pending = false;
+        failed(error);
+      }
+    }
+    function prepare() {
+      const file = wear && plan && fileFor(plan, wear);
+      if (request && file && request.url === file.url && request.info === file.info) return;
+      clear();
+      if (!file) return;
+      pending = true;
+      request = Object.assign({}, file);
+      load(request);
+    }
+    return {
+      configure(value) { plan = value; prepare(); },
+      select(value) {
+        if (same(value, wear)) return;
+        wear = value;
+        prepare();
+      },
+      appearance(value) { return same(value, wear) ? extra : null; },
+      waiting(start, now) { return pending && start !== null && now - start < START.cap; },
+      release() { clear(); plan = wear = null; },
+      get picture() { return picture; },
+      get bytes() { return picture ? picture.width * picture.height * 4 : 0; },
+      get pending() { return pending; }
+    };
+  }
+
   function starting(at, wait) {
     return { at, wait, shown: null, steady: 0, last: null, freshAt: null, told: false };
   }
@@ -121,5 +187,5 @@
     return { steady, settled, expired };
   }
 
-  return { plan, width, createPerf, report, remembered, keys, starting, opening };
+  return { plan, width, createPerf, report, remembered, keys, starting, opening, createLocker };
 });

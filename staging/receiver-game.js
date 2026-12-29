@@ -174,6 +174,7 @@
     }
     function letGo() {
       store.letGo();
+      pictures.brushes = null;
       lastPeople = {}; lastKey = ""; stillKey = "";
       freeCanvas();
     }
@@ -236,6 +237,7 @@
     function drawAt(local) {
       const shown = core.sceneAt(playout, local, store.manifest);
       if (!shown || !ctx || !canvas.width) return false;
+      if (!drawn && store.locker && store.locker.waiting(matchAt, local)) return false;
       renderHUD(shown.hud);
       // What a game shows behind the pause's words may be its own (the shootout's is never black).
       const waits = !!shown.hud && (shown.hud.p === 1 || shown.hud.p === 2);
@@ -392,7 +394,7 @@
       };
       // Cricket's warm reports: one in the match's first 8 s while pictures still load, or with one missing, says `warm`, so
       // no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: store.ready ? 0 : 1, missing: message.missing }, weak)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: !store.ready || (store.locker && store.locker.pending) ? 1 : 0, missing: message.missing }, weak)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);
@@ -415,6 +417,7 @@
     function take(message) {
       switch (message.t) {
         case "hello": {
+          if (perf) perf.reset();
           canWait = message.wait === 1;
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
@@ -441,6 +444,7 @@
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
+            if (store.locker) store.locker.select(decoded.scene.wear || null);
             stats.frames += 1; stats.skipped += decoded.skipped;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -488,7 +492,7 @@
     // How loading stands: not asked for, on its way, or done; `epoch` a new number each time everything is let go, so a
     // fetch that finishes after that counts for nothing and keeps nothing.
     let loading = null, loadedAt = null, epoch = 0, bytes = 0, failed = 0, generation = 0;
-    const mb = () => Math.round(bytes / 1e5) / 10;
+    const mb = () => Math.round((bytes + (locker ? locker.bytes : 0)) / 1e5) / 10;
     function decode(blob, file) {
       if (typeof window.createImageBitmap === "function" && options.bitmaps !== false && !options.localImages) {
         const wanted = plan.resize === 1 && !file.resize ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
@@ -509,6 +513,7 @@
         if (mine !== epoch) return;
         manifest = json;
         plan = host.plan();
+        if (locker) locker.configure(plan);
         const list = core.files(manifest, plan);
         let next = 0, missing = 0;
         const one = () => {
@@ -536,48 +541,24 @@
       loading = wait;
       return wait;
     }
-    // Optional, requested only by a frame with a supported appearance. It
-    // cannot delay the court or keep the ready cover up on an older receiver.
-    let extras = null, requested = null;
-    function appearance(wear) {
-      if (!plan || !core.appearance) return null;
-      const file = core.appearance(plan, wear);
-      if (requested && requested.url === file.url) return extras;
-      const previous = held.get(file.key);
-      if (previous) {
-        held.delete(file.key);
-        bytes -= previous.width*previous.height*4;
-        close(previous);
-      }
-      extras = null;
-      requested = file;
-      const mine = epoch;
-      const current = () => mine === epoch && requested === file;
-      Promise.all([host.get(file.info,"json",2), host.get(file.url,"blob",2).then(blob =>
-        current() ? decode(blob,file) : null)]).then(([art,picture]) => {
-        if (!picture) return;
-        if (!current()) { close(picture); return; }
-        extras = { art, image:picture.image };
-        held.set(file.key,picture);
-        bytes += picture.width*picture.height*4;
-        generation += 1;
-        host.came(picture);
-      }).catch(error => { if (current()) host.report("appearance",error); });
-      return null;
-    }
+    const locker = core.appearance && window.RallycadeTVGame.createLocker({
+      fileFor: core.appearance, get: host.get, decode, close,
+      came(picture) { generation += 1; if (picture) host.came(picture); },
+      failed(error) { host.report("appearance", error); }
+    });
     function letGo() {
       epoch += 1;
-      extras = null; requested = null;
+      if (locker) locker.release();
       held.forEach(close);
       held.clear();
       bytes = 0; loading = null; loadedAt = null; plan = null;
     }
     const picture = (key) => held.get(key) || null;
     return {
-      load, letGo, has: (name) => held.has(name),
-      pictures: { appearance, get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
+      load, letGo, locker, has: (name) => held.has(name),
+      pictures: { appearance: locker && locker.appearance, get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
       get ready() { return loadedAt !== null; }, get empty() { return !loading && !held.size; }, get generation() { return generation; }, get manifest() { return manifest; }, get plan() { return plan; },
-      get files() { return held.size; }, get failed() { return failed; }, get mb() { return mb(); }
+      get files() { return held.size + (locker && locker.picture ? 1 : 0); }, get failed() { return failed; }, get mb() { return mb(); }
     };
   }
 

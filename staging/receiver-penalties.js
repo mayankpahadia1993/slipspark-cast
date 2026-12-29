@@ -182,6 +182,7 @@
         if (mine !== epoch) return;
         manifest = json;
         plan = currentMemoryPlan();
+        locker.configure(plan);
         // The wide photos replace the regular pair in the decode budget, even on the smallest Cast.
         const home = core.stadiumFiles(manifest, plan, 0);
         const list = core.files(manifest, plan).map(file => {
@@ -216,10 +217,10 @@
       return wait;
     }
     function close(picture) { try { if (picture.image.close) picture.image.close(); } catch (error) { /* gone */ } }
-    const heldMB = () => Math.round(heldBytes / 1e5) / 10;
+    const heldMB = () => Math.round((heldBytes + locker.bytes) / 1e5) / 10;
     const pictures = {
       get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, get brushes() { return brushes; },
-      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => held.get(name) || null,
+      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => name === "PenaltyPeople" ? locker.picture : held.get(name) || null,
       // A weak dongle keeps the aurora's sky still, as pickleball's does.
       stadium: (_, name) => held.get(name) || null,
       get seconds() { return weak || activeGround !== 1 ? null : now() / 1000; }
@@ -241,22 +242,13 @@
       stop();
       letGo();
     }
-    // Optional. Old senders keep the original 37-image plan. Never delay the pitch
-    // or stall the match if a deployed TV is missing the appearance sheet.
-    let askedForPeople = false;
-    function loadPeople() {
-      if (askedForPeople || !manifest || !manifest.people || !plan || !wanted) return;
-      const mine = epoch, spec = core.peopleFile && core.peopleFile(manifest, plan);
-      if (!spec) return;
-      askedForPeople = true;
-      get(spec.url, "blob", 1).then(blob => mine === epoch ? decode(blob,spec) : null).then(picture => {
-        if (!picture) return;
-        if (mine !== epoch) { close(picture); return; }
-        held.set(spec.key,picture);
-        heldBytes += picture.width * picture.height * 4;
-        lastKey = ""; stillKey = "";
-      }).catch(error => { if (mine === epoch) report("people", error); });
-    }
+    // All supported outfits share one sheet. A change of shirt only
+    // invalidates the fitted poses, never the sheet.
+    const locker = tvGame.createLocker({
+      fileFor: (plan) => core.peopleFile(manifest, plan), get, decode, close,
+      came(picture) { generation += 1; warm(picture); },
+      failed(error) { report("people", error); }
+    });
     // Load only the current stadium and publish both views together. A late response from the
     // previous match must never replace the new ground or keep an extra set of bitmaps alive.
     let currentGround = 0, activeGround = 0, incoming = null, latestSky = null;
@@ -293,7 +285,7 @@
       });
     }
     function letGo() {
-      askedForPeople = false; currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
+      locker.release(); currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
       brushes = null;
       epoch += 1;
       held.forEach(close);
@@ -360,6 +352,7 @@
     function drawAt(local) {
       const shown = core.sceneAt(playout, local, manifest);
       if (!shown || !ctx || !canvas.width) return false;
+      if (!drawn && locker.waiting(matchAt, local)) return false;
       renderHUD(shown.hud);
       // Paused in the dark between two kicks, the stadium shows behind the words: a TV that waits is never black.
       const waits = !!shown.hud && (shown.hud.p === 1 || shown.hud.p === 2);
@@ -529,7 +522,7 @@
       };
       // Cricket's warm reports: one in the match's first 8 s while pictures still load, or with one missing, says `warm`, so
       // no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loadedAt === null ? 1 : 0, missing: message.missing }, weak)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loadedAt === null || locker.pending ? 1 : 0, missing: message.missing }, weak)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);
@@ -547,6 +540,7 @@
       if (!message || typeof message !== "object") return;
       switch (message.t) {
         case "hello": {
+          if (perf) perf.reset();
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
@@ -569,11 +563,11 @@
           if (view !== "match") setView({ v: "match" });
           const decoded = core.decodeFrame(message);
           if (!decoded) return;
-          if ((Number.isInteger(message.look) && message.look >= 0 && message.look < 128) || (Array.isArray(message.outfit) && message.outfit.length === 6)) loadPeople();
           loadStadium(decoded.scene.stadium);
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
+            locker.select(core.wear(message));
             stats.frames += 1; stats.skipped += decoded.skipped;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -599,7 +593,7 @@
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
       loaded: () => loadedAt !== null, get failed() { return failed; },
-      stats: () => maybeReport(true), held: () => ({ files: held.size, mb: heldMB(), plan: plan ? plan.name : null, releases }),
+      stats: () => maybeReport(true), held: () => ({ files: held.size + (locker.picture ? 1 : 0), mb: heldMB(), plan: plan ? plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };
   }

@@ -53,6 +53,13 @@
     }
   }
 
+  const validLook = look => Number.isInteger(look) && look >= 0 && look < 128;
+  const validKit = kit => Array.isArray(kit) && kit.length === 6 &&
+    [52,7,6,4,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max);
+  function wear(message) {
+    return validKit(message.outfit) ? message.outfit : validLook(message.look) ? [message.look] : null;
+  }
+
   // A frame's message as it is drawn: {n, s, o: [], h, scene: {plate, camera, ops}, skipped}. null for what is no frame.
   // (`o` is there for the playout, which has its own idea of operations: the shootout's are in `scene`.)
   function decodeFrame(message) {
@@ -65,7 +72,7 @@
     // Optional sender finish. Older phones and unknown finishes keep the default ball.
     const gear = message.gear === "ember" ? "#F2653B" : message.gear === "tide" ? "#18BFA8" : null;
     if (gear) for (const op of ops) if (op.k === "b") op.gear = gear;
-    if (Number.isInteger(message.look) && message.look >= 0 && message.look < 128) {
+    if (validLook(message.look)) {
       for (const op of ops) if (op.k === "f" && /^Penalty(Kicker|OwnKeeper)/.test(op.sheet)) op.look = message.look;
     }
     // A shadow is of what comes next.
@@ -73,8 +80,7 @@
     const plate = ops.find((op) => op.k === "p");
     const kit = message.outfit;
     // Fixed indices only. Ignore the entire optional layer on an incompatible packet.
-    if (Array.isArray(kit) && kit.length === 6 &&
-        [52,7,6,4,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max)) {
+    if (validKit(kit)) {
       for (const op of ops) {
         if (op.k === "f" && /^Penalty(Kicker|OwnKeeper)/.test(op.sheet)) op.outfit = kit;
         if (plate && plate.name === "PenaltyGoal" && kit[3] && (op.k === "t" || op.k === "b" || op.name === "PenaltyGoalNet")) op.outfit = kit;
@@ -258,8 +264,8 @@
   }
 
   // Recolour once when the photographed pose changes. The compact player and the
-  // shirt use exactly the same source pixels. Keep one pose and one print, even
-  // on TVs where the match contains more than a hundred distinct poses.
+  // shirt use exactly the same source pixels. Crossfades alternate two poses
+  // on every display tick. Hold that pair only, plus the current print.
   function fitted(ctx, op, pictures, art, atlas, pose, player, variant, sheet, cut, ratio) {
     const brushes = pictures.brushes;
     if (!brushes || !brushes.make || !pose.fit) return false;
@@ -267,25 +273,29 @@
     const a = alt || cut, k = alt ? unit : ratio, dest = alt ? pose.body : cut;
     const source = alt ? atlas.image : sheet.image;
     const [kit, boots, gloves] = op.outfit || [0,0,0];
-    const key = [op.sheet, op.frame, variant, op.look, kit, boots, gloves].join("/");
-    const tile = brushes.thread || (brushes.thread = brushes.make(1,1));
+    const keeper = op.sheet.startsWith("PenaltyOwnKeeper");
+    const key = [op.sheet, op.frame, variant, op.look, kit, boots, keeper && gloves].join("/");
+    const poses = brushes.poses || (brushes.poses = []);
+    const hit = poses.findIndex(p => p.key === key && p.source === source && p.atlas === atlas.image);
+    const entry = hit >= 0 ? poses.splice(hit, 1)[0] : poses.length === 2 ? poses.pop() : { tile: brushes.make(1,1) };
+    const tile = entry.tile;
     const w = Math.ceil(a[2]*k), h = Math.ceil(a[3]*k);
-    if (brushes.fitted !== key || brushes.threadSource !== source) {
-      brushes.fitted = null;
+    if (hit < 0) {
       const c = tile.getContext("2d", {willReadFrequently:true});
       if (!c || !c.getImageData) return false;
-      const keeper = op.sheet.startsWith("PenaltyOwnKeeper"), rig = pose.fit;
+      const rig = pose.fit;
       const country = kit >= 5 && art.colors[kit-5][+keeper].map(color =>
         [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)));
       const print = tv.prints[kit-1], style = art.patterns[kit-5];
       const boot = tv.boots[boots-1], glove = keeper && tv.gloves[gloves-1];
       let photo;
       try {
-        if (print && brushes.weave !== print) {
+        if (print && (brushes.weave !== print || brushes.printSource !== atlas.image)) {
           tile.width=print[2]*unit; tile.height=print[3]*unit;
           c.drawImage(atlas.image,print[0]*unit,print[1]*unit,tile.width,tile.height,0,0,tile.width,tile.height);
           brushes.threadPrint=c.getImageData(0,0,tile.width,tile.height);
           brushes.weave=print;
+          brushes.printSource=atlas.image;
         }
         tile.width=w; tile.height=h;
         c.drawImage(source,a[0]*k,a[1]*k,a[2]*k,a[3]*k,0,0,w,h);
@@ -387,8 +397,9 @@
         }
       }
       c.putImageData(photo,0,0);
-      brushes.threadSource=source; brushes.fitted=key;
+      entry.key = key; entry.source = source; entry.atlas = atlas.image;
     }
+    poses.unshift(entry);
     ctx.drawImage(tile,dest[4],dest[5],dest[6],dest[7]);
     if(op.look!==undefined) {
       const id=op.look%8, p=tv.hair[id], hair=art.hair[id], head=pose.head;
@@ -406,6 +417,8 @@
     const woman = op.look !== undefined && player[0];
     const alt = woman && (op.sheet !== "PenaltyKickerJoy" || op.frame >= 6);
     const move = op.outfit && op.outfit[4] && op.sheet === "PenaltyKickerJoy" && op.frame >= 4;
+    if (op.look === undefined && !move && !op.outfit[0] && !op.outfit[1] &&
+        !(op.outfit[2] && op.sheet.startsWith("PenaltyOwnKeeper"))) return false;
     const id = move ? (woman ? "w" : "m") + op.outfit[4] : alt ? op.sheet : "";
     return fitted(ctx, op, pictures, art, atlas, art.special[id] || cell, player, id, sheet, cut, ratio);
   }
@@ -633,5 +646,5 @@
     return current;
   }
 
-  return { VERSION, LETTERS, STAGE, DARK, JUMP, GROUNDS, ground, stadiumFiles, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
+  return { VERSION, LETTERS, STAGE, DARK, JUMP, GROUNDS, ground, stadiumFiles, wear, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
 });

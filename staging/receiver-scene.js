@@ -136,6 +136,7 @@
     let plan = core.canvasPlan({ ua: navigator.userAgent, pinned: options.canvasWidth, remembered: rememberedCanvas(), light: lightOption });
     let maxCanvasWidth = plan.width;
     const rateWatch = core.createRateWatch({ minFps: core.CANVAS.minFps });
+    const dongleWatch = core.createDongleWatch();
     // The last frame drawn, drawn again at once when the canvas narrows.
     let shownFrame = null;
     let smoothing = "low";
@@ -203,10 +204,10 @@
     // The wide canvas fell below the frame rate: narrow it for good. The
     // frame on screen is drawn again in the same animation frame, so the TV
     // never shows the cleared canvas.
-    function narrowCanvas() {
-      plan = Object.assign({ width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false }, plan.light ? { light: true } : {});
+    function narrowCanvas(temporary) {
+      plan = temporary || Object.assign({ width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false }, plan.light ? { light: true } : {});
       maxCanvasWidth = plan.width;
-      rememberCanvas(plan.width);
+      if (!temporary) rememberCanvas(plan.width);
       resize();
       if (shownFrame) { drawFrame(shownFrame); needsRedraw = false; }
     }
@@ -4539,6 +4540,8 @@
       }
       // A wide canvas the device can't keep up with narrows to 1280.
       if (plan.adaptive && canvas.width > core.CANVAS.narrow && rateWatch.tick(local, drew)) narrowCanvas();
+      const smaller = dongleWatch.frame(local, drew && !coldOn && !preparingOpening(local), plan, canvas.width);
+      if (smaller) narrowCanvas(smaller);
       if (h) renderHUD(h);
       settleGuard(local, drew);
       housekeeping(local);
@@ -4882,6 +4885,7 @@
             light: message.x && (message.x.light === 0 || message.x.light === 1) ? message.x.light : lightOption });
           maxCanvasWidth = plan.width;
           rateWatch.reset();
+          dongleWatch.reset();
           resize();
           if (["low", "medium", "high"].indexOf(message.smooth) >= 0) smoothing = message.smooth;
           setTune(message.x);

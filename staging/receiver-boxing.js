@@ -926,6 +926,7 @@
       if (!message || typeof message !== "object") return;
       switch (message.t) {
         case "hello": {
+          if (perf) perf.reset();
           debug = message.debug === 1;
           helloVersion = Number(message.v) || 1;
           const x = message.x && typeof message.x === "object" ? message.x : {};
