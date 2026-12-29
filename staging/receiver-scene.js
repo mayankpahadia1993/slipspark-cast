@@ -112,6 +112,11 @@
     // the receiver made are revoked as it stops (a backdrop layer's <img> shows one while it runs).
     const objectURLs = new Set();
     function objectURL(blob) { const url = URL.createObjectURL(blob); objectURLs.add(url); return url; }
+    // A new read from the TV cache owns a new URL. Do not keep a Blob
+    // for every bowling half until Cast itself disconnects.
+    function dropURL(url) {
+      if (objectURLs.delete(url)) URL.revokeObjectURL(url);
+    }
     function zeroCanvas(target) { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } }
     // Pictures the phone draws from commands ("pic": a dyed kit's pieces,
     // the practice net), by key: drawn here once into a canvas of their
@@ -183,6 +188,7 @@
       const due = performance.now() + 50;
       window.setTimeout(() => {
         const late = Math.max(0, performance.now() - due);
+        if (on && lastBowlingFrame !== null) expireBowling(performance.now());
         if (on) counters.lag.push(late);
         // Receiver 160: the longest stop from the phone's hello until the stadium came on, told in the first stats after.
         else counters.offLag = Math.max(counters.offLag, late);
@@ -412,6 +418,12 @@
           if (bitmap && bitmap.close) bitmap.close();
           return null;
         }
+        // Skip bowling may beat either the venue photo or the cached plate.
+        if (insetOff && !on && options.waitForGame && /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) {
+          loading.delete(key);
+          if (bitmap && bitmap.close) bitmap.close();
+          return null;
+        }
         // A late decode from another ground must not pin a second photo.
         if (bitmap && !tune.bitmaps && /-outfield-/.test(key) && key !== preloadViews.outfield) {
           if (bitmap.close) bitmap.close();
@@ -472,7 +484,10 @@
     function addSprites(sheet) {
       sheet.keys.forEach((key) => {
         const cut = cuts.get(key);
-        if (!images.has(key)) addImage(key, { sprite: true, sheet, cut, naturalWidth: cut.width, naturalHeight: cut.height });
+        // Source coordinates only. The frame, destination and the phone's
+        // projection stay in the original coordinate system.
+        const source = sheet.scale === 0.5 ? { ...cut, scale: 0.5 } : cut;
+        if (!images.has(key)) addImage(key, { sprite: true, sheet, cut: source, naturalWidth: cut.width, naturalHeight: cut.height });
       });
     }
 
@@ -494,15 +509,34 @@
       const waiting = sheet.keys.filter((key) => !images.has(key));
       waiting.forEach((key) => loading.add(key));
       // Receiver 77: from the TV's own copy when it has one.
-      const request = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
+      // The bowler's-end batter and keeper in a live match are in whites.
+      // Only fetch their small sheets on a dongle. Other receivers still need
+      // the full-size source for the dyed inset. Never resize on the TV.
+      const compact = bowlingPrepared && insetOff && maxCanvasWidth <= core.CANVAS.narrow && bowlingAtlas(sheet);
+      function read(small) {
+        const file = (small ? "bowling-" : "") + sheet.file;
+        const scale = small ? 0.5 : 1;
+        return keptURL("scene-images/" + file).then(url =>
+          decodePicture(id, url).finally(() => dropURL(url))
+        ).then(({ image, bitmap }) => {
+          if ((image.naturalWidth || image.width) !== sheet.width * scale ||
+              (image.naturalHeight || image.height) !== sheet.height * scale) {
+            if (bitmap && bitmap.close) bitmap.close();
+            throw new Error("Wrong atlas size: " + file);
+          }
+          return { image, bitmap, scale };
+        });
+      }
+      // An older packaged TV or a partial download can still use the original.
+      const request = read(compact).catch(error => {
+        if (!compact || sheet.promise !== request) throw error;
+        return read(false);
+      }).then(({ image, bitmap, scale }) => {
         if (sheet.promise !== request || released || setAside || generation !== pictureLoadGeneration) {
           if (bitmap && bitmap.close) bitmap.close();
           return;
         }
-        // A file that isn't the size the manifest says is out of date.
-        if ((image.naturalWidth || image.width) !== sheet.width || (image.naturalHeight || image.height) !== sheet.height) {
-          throw new Error("atlas " + sheet.file + " is " + (image.naturalWidth || image.width) + "x" + (image.naturalHeight || image.height));
-        }
+        sheet.scale = scale;
         sheet.image = image;
         sheet.bitmap = bitmap;
         addSprites(sheet);
@@ -527,6 +561,7 @@
 
     function releaseAtlas(sheet) {
       if (sheet.bitmap && sheet.bitmap.close) sheet.bitmap.close();
+      sheet.failed = false;
       if (sheet.image && sheet.image.removeAttribute) sheet.image.removeAttribute("src");
       // A decode from skipped bowling can still be in flight.
       sheet.image = sheet.bitmap = sheet.promise = null;
@@ -541,6 +576,21 @@
       return sheet.keys.length && sheet.keys.every(key => key.startsWith("bowler-end-"));
     }
     let bowlingPrepared = false;
+    // 27892 on the Living Room Ultra. A silent Cast channel lost scene-off
+    // while the phone left a full match. Only full-match bowling streams a
+    // continuous picture over the result card, including between balls.
+    const BOWLING_SILENCE_MS = 4000;
+    let lastBowlingFrame = null, bowlingPaused = false, bowlingEnded = false;
+    function startBowlingView() {
+      if (!on || !options.waitForGame) return;
+      lastBowlingFrame = performance.now();
+      if (bowlingPrepared || !insetOff || !sheets.size) return;
+      bowlingPrepared = true;
+      sheets.forEach((sheet, id) => { if (bowlingAtlas(sheet)) loadSheet(id); });
+    }
+    function finishBowling() {
+      if (lastBowlingFrame !== null || bowlingPaused) setOn(false);
+    }
     function leaveBowlingView() {
       bowlingPrepared = false;
       sheets.forEach(sheet => {
@@ -1550,7 +1600,9 @@
         .then(readAtlases).catch(() => {});
       // Receiver 65: the rehearsal's recorded ball (~26 KB on the wire), never in the hello's way.
       loadRehearsal();
-      return { pictures, all: Promise.all([pictures, atlases, openKept()]) };
+      const catalog = Promise.all([pictures, atlases]);
+      const kept = openKept();
+      return { pictures, catalog, kept, all: Promise.all([catalog, kept]) };
     }
 
     // MARK: The receiver's own pictures kept on the TV (receiver 77)
@@ -1770,7 +1822,10 @@
       if ((bundled.has(key) || cached.has(key)) && !mayLoad(key)) { deferredEnsure.add(key); return; }
       if (bundled.has(key)) {
         loading.add(key);
-        keptURL("scene-images/" + bundled.get(key)).then((url) => loadPicture(key, url)).catch(ask);
+        keptURL("scene-images/" + bundled.get(key)).then(url => {
+          if (!insetOff || !/^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) return loadPicture(key, url);
+          return loadPicture(key, url).finally(() => dropURL(url));
+        }).catch(ask);
       } else if (cached.has(key) && database) {
         loading.add(key);
         loadCached(key).catch(ask);
@@ -1788,11 +1843,8 @@
           // A dongle skips the inset. Only the full-match bowling camera
           // needs these sheets. Start them at stance while the player
           // chooses line and length, instead of decoding on the first hit.
-          if (!bowlingPrepared && insetOff && options.waitForGame && on && sheets.size &&
-              /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) {
-            bowlingPrepared = true;
-            sheets.forEach((sheet, id) => { if (bowlingAtlas(sheet)) loadSheet(id); });
-          }
+          if (!bowlingPrepared && on && !opening && /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key) &&
+              (!options.innings || !options.innings())) startBowlingView();
         } else if (op[0] === "A") {
           // The Locker can change between the initial hello and the toss.
           if (announcedWear) selectFilmWear(op[6], op[7], op[9]);
@@ -1987,7 +2039,9 @@
       canvasTint.width = cut ? cut.width : image.naturalWidth || image.width;
       canvasTint.height = cut ? cut.height : image.naturalHeight || image.height;
       const t = canvasTint.getContext("2d");
-      const place = () => (cut ? t.drawImage(image, cut.x, cut.y, cut.w, cut.h, cut.ox, cut.oy, cut.w, cut.h) : t.drawImage(image, 0, 0));
+      const ratio = cut && cut.scale || 1;
+      const place = () => (cut ? t.drawImage(image, cut.x * ratio, cut.y * ratio, cut.w * ratio, cut.h * ratio,
+        cut.ox, cut.oy, cut.w, cut.h) : t.drawImage(image, 0, 0));
       place();
       t.globalCompositeOperation = "multiply";
       t.fillStyle = core.cssColor([color[0], color[1], color[2], 1000]);
@@ -3325,7 +3379,9 @@
       hotSources.add(drawn.image);
       if (!cut) { c.drawImage(drawn.image, 0, 0, size.width, size.height); return; }
       const kx = size.width / cut.width, ky = size.height / cut.height;
-      c.drawImage(drawn.image, cut.x, cut.y, cut.w, cut.h, cut.ox * kx, cut.oy * ky, cut.w * kx, cut.h * ky);
+      const ratio = cut.scale || 1;
+      c.drawImage(drawn.image, cut.x * ratio, cut.y * ratio, cut.w * ratio, cut.h * ratio,
+        cut.ox * kx, cut.oy * ky, cut.w * kx, cut.h * ky);
     }
 
     function pictureSize(key) {
@@ -4563,15 +4619,32 @@
 
     // MARK: Loop
 
+    // The Cast SDK connection can survive a lost animation callback. Cancel
+    // its handle before rearming so a busy TV never runs two draw loops.
+    let drawRequest = 0, loopArmedAt = 0;
+    function armLoop(local) {
+      loopArmedAt = local;
+      drawRequest = window.requestAnimationFrame(frameLoop);
+    }
+    function expireBowling(local) {
+      if (lastBowlingFrame === null || local - lastBowlingFrame < BOWLING_SILENCE_MS) return false;
+      setOn(false);
+      // Show standby before arming resume. A subsequent real Home message
+      // cancels resume, so a late frame cannot reopen a closed match.
+      if (options.onBowlingTimeout) options.onBowlingTimeout();
+      bowlingPaused = true;
+      return true;
+    }
     function frameLoop() {
-      window.requestAnimationFrame(frameLoop);
+      armLoop(performance.now());
       if (!on) {
         if (rehearsal.wanted) rehearse(performance.now());
         // Receiver 77: the rest of the preload once the rehearsal is done.
         else if (preloadQueue.length && preloading < 3) pumpSome();
         return;
       }
-      const began = performance.now();
+      const began = loopArmedAt;
+      if (lastBowlingFrame !== null && expireBowling(began)) return;
       frameStep(began);
       counters.js += performance.now() - began;
     }
@@ -4800,8 +4873,19 @@
     }
 
     function noteArrival(frame) {
-      prefetch(frame);
+      if (bowlingPaused) {
+        setOn(true);
+        startBowlingView();
+      }
       const local = performance.now();
+      if (on && local - loopArmedAt >= 750) {
+        if (drawRequest) window.cancelAnimationFrame(drawRequest);
+        armLoop(local);
+      }
+      if (lastBowlingFrame !== null) lastBowlingFrame = local;
+      // A frame in transit when Home cleared the field must not decode
+      // three full sheets again. A valid new scene owns its own preload.
+      if (!bowlingEnded) prefetch(frame);
       clock.noteArrival(frame.s, local);
       const due = clock.offset == null ? local : frame.s + clock.offset;
       counters.late.push(Math.max(0, local - due));
@@ -4836,6 +4920,16 @@
     }
 
     function setOn(value, firstBall = false) {
+      if (value) bowlingEnded = false;
+      else if (lastBowlingFrame !== null || bowlingPaused) bowlingEnded = true;
+      bowlingPaused = false;
+      if (!value || firstBall) {
+        // A cached bowler's-end frame must never be the held picture
+        // while the next innings waits for its first batting frame.
+        if (lastBowlingFrame !== null) shownFrame = null;
+        lastBowlingFrame = null;
+        if (bowlingPrepared) leaveBowlingView();
+      }
       if (value && holdChip) holdChip.hidden = true;
       holding = false;
       if (!!value && !on) {
@@ -4844,7 +4938,6 @@
         lastAcknowledgedStamp = null;
         if (rehearsal.wanted || rehearsal.canvas) endRehearsal();
         wholeSent = false;
-        if (firstBall && insetOff && options.waitForGame) leaveBowlingView();
         opening = firstBall && phoneWaitsSteady;
         // The live layer grows to fit a full swing. A new innings starts
         // back at guard, so rebuild it there under cover, never mid-ball.
@@ -5062,8 +5155,10 @@
           clock.set(message.o);
           break;
         case "scene":
+          if (message.on === 1 && message.firstBall === 1) finishBowling();
           selectStadiumLook(message.on === 1 ? message.lookPieces : null);
           setOn(message.on === 1, message.firstBall === 1);
+          if (message.on === 1 && message.bowling === 1) startBowlingView();
           break;
         case "f": {
           // Receiver 115: its references to a frame before put back (ready.refs).
@@ -5219,8 +5314,12 @@
     // stadium image decoding draws text. A slow font must not hold back both
     // until the phone retries its greeting (1.5 s). Offline films still wait.
     const atMost = (promise, ms) => Promise.race([promise, new Promise((ok) => window.setTimeout(ok, ms))]);
-    const { pictures: manifestLoaded, all: bundledLoaded } = loadBundled();
-    Promise.all([atMost(bundledLoaded, 4000), atMost(openCache(), 2000)]).then(() => {
+    const { pictures: manifestLoaded, catalog, kept, all: bundledLoaded } = loadBundled();
+    // A locked IndexedDB or stalled DEPLOYED.json used to cost the phone
+    // 2–4 s even when every picture was already in the site catalog. Race
+    // only the optional cache hints. Keep the full manifest grace and never
+    // send a second ready or switch the selected game on a late cache hit.
+    Promise.all([atMost(catalog, 4000), atMost(kept, 250), atMost(openCache(), 250)]).then(() => {
       readyToAnswer = true;
       if (pendingHello) { pendingHello = false; answerHello(); }
       // Receiver 60: the pictures start loading as soon as the page is up,
@@ -5236,7 +5335,7 @@
         else if (!options.noPreload) preloadBundled();
       });
     });
-    window.requestAnimationFrame(frameLoop);
+    armLoop(performance.now());
     // A browser's page (a test's pretend page has no PerformanceObserver and no end).
     if (window.PerformanceObserver) lagTick();
 
@@ -5273,7 +5372,8 @@
       bitmaps.forEach((bitmap) => { try { if (bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       bitmaps.clear();
       // The atlases too (loaded again after a hello).
-      bowlingPrepared = false;
+      lastBowlingFrame = null;
+      bowlingPaused = bowlingPrepared = false;
       sheets.forEach(releaseAtlas);
       const empty = (target) => { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } };
       layers.forEach(empty);
@@ -5370,7 +5470,7 @@
       return atMost(bundledLoaded, 4000).then(() => keptURL(path)).catch(() => path);
     }
 
-    return { NAMESPACE, handle, report, setOn, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
+    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
       pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).

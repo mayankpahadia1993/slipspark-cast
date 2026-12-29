@@ -666,7 +666,10 @@
   // Packed TVs have the compact texture. It is small enough for decoders that cannot resize.
   function peopleFile(manifest, plan) {
     if (!manifest.people || !manifest.people.tv) return null;
-    const [width, height] = manifest.people.tv.size.map(n => plan.set === "small" ? n : n * 3);
+    // Deployed screens and older offline bundles can still hold the 3x version.
+    const tv = manifest.people.tv;
+    const scale = plan.set === "small" ? 1 : tv.fullScale === 2 ? 2 : 3;
+    const [width, height] = tv.size.map(n => n * scale);
     return { key: "PenaltyPeople", url: manifest.sets[plan.set].folder + "PenaltyPeople.webp", width, height };
   }
 

@@ -203,8 +203,9 @@
   // arrival stands in for the clocks' offset.
   function createPlayout(options) {
     const keepMs = (options && options.keepMs) || 2000;
-    const timing = (root.RallycadeTVGame || require("./receiver-tv-game.js")).createDelay(DELAY);
-    let frames = [], huds = [];
+    const tv = root.RallycadeTVGame || require("./receiver-tv-game.js");
+    const timing = tv.createDelay(DELAY);
+    const queue = tv.createFrameWindow(keepMs), frames = queue.frames;
     let offset = null, provisional = null, delay = DELAY.start;
     let lateCount = 0, received = 0, firstLocal = null;
     function phoneTime(local) {
@@ -231,20 +232,7 @@
           timing.add(frame.s, local, lateness, offset !== null, stalled);
           if (!stalled && lateness > delay) lateCount += 1;
         }
-        frames = frames.filter((f) => f.s !== frame.s);
-        frames.push(frame);
-        frames.sort((x, y) => x.s - y.s);
-        if (frame.hud) {
-          huds = huds.filter((h) => h.s !== frame.s);
-          huds.push({ s: frame.s, h: frame.hud });
-          huds.sort((x, y) => x.s - y.s);
-        }
-        const newest = frames[frames.length - 1].s;
-        frames = frames.filter((f) => f.s >= newest - keepMs);
-        // The newest HUD before the oldest frame kept still applies.
-        const kept = huds.filter((h) => h.s >= newest - keepMs);
-        const before = huds.filter((h) => h.s < newest - keepMs).pop();
-        huds = before ? [before].concat(kept) : kept;
+        queue.add(frame, frame.hud);
         return true;
       },
       target(frameGap) { return timing.target(frameGap, false); },
@@ -254,19 +242,16 @@
         const now = phoneTime(local);
         if (now === null || !frames.length) return null;
         const t = now - delay;
-        let index = -1;
-        for (let i = 0; i < frames.length; i += 1) if (frames[i].s <= t) index = i;
+        const index = queue.at(t);
         const a = frames[Math.max(0, index)];
         const b = index >= 0 ? frames[index + 1] : null;
         let u = 0;
         if (b && b.s - a.s <= MAX_BLEND_GAP) u = clamp((t - a.s) / (b.s - a.s), 0, 1);
-        let hud = null;
-        for (const entry of huds) if (entry.s <= Math.max(t, a.s)) hud = entry.h;
-        if (!hud && huds.length) hud = huds[0].h;
+        const hud = queue.hud(Math.max(t, a.s));
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
-        return { moment: t, first: a, next: b, u, frame: blendFrames(a, b, u), hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
+        return { moment: t, first: a, next: b, u, frame: blendFrames(a, b, u), hud, stale: now - shown, ahead: frames.length - index - 1 };
       },
-      reset() { frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
+      reset() { queue.reset(); offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 

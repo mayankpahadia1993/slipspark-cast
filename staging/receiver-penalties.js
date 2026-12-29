@@ -503,6 +503,7 @@
     // MARK: Loop and stats
 
     let lastTick = null, lastTickGap = 0, arrivals = [];
+    let armedAt = 0;
     function frame() {
       raf = 0;
       if (!running) return;
@@ -518,7 +519,7 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
-    function start() { if (running) return; running = true; lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
+    function start() { if (running) return; running = true; armedAt = now(); lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     function averageGap() {
       if (arrivals.length < 3) return 33;
@@ -584,6 +585,9 @@
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
+            if (running && view === "match" && !options.manualClock) {
+              tvGame.recoverLoop(local, lastTick, armedAt, starting, stop, start);
+            }
             selected = core.wear(message);
             locker.select(selected);
             stats.frames += 1; stats.skipped += decoded.skipped;

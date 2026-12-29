@@ -216,6 +216,52 @@
     return { steady, settled, expired };
   }
 
+  // On resume some webviews drop the callback that was queued before sleep.
+  // Rearm only on a valid packet for the currently running match. A fresh
+  // callback must still earn its own steady draws before play can start.
+  function recoverLoop(now, lastTick, matchAt, starting, stop, start) {
+    if (now - Math.max(lastTick || 0, matchAt || 0) < 750) return;
+    if (starting) {
+      starting.last = null;
+      starting.previous = null;
+      starting.steady = 0;
+    }
+    stop();
+    start();
+  }
+
+  // Live play almost always appends at the tail. A corrected frame can
+  // replace any stamp, and changing its picture alone keeps the existing
+  // score. Search backwards from the newest packet (normally 0-3 steps).
+  function createFrameWindow(keepMs) {
+    const frames = [], huds = [];
+    function index(list, stamp) {
+      let i = list.length - 1;
+      while (i >= 0 && Number(list[i].s) > stamp) i--;
+      return i;
+    }
+    function put(list, item) {
+      const i = index(list, item.s);
+      if (i >= 0 && list[i].s === item.s) list[i] = item;
+      else if (i + 1 === list.length) list.push(item);
+      else list.splice(i + 1, 0, item);
+    }
+    return {
+      frames,
+      add(frame, hud) {
+        put(frames, frame);
+        if (hud) put(huds, { s: frame.s, h: hud });
+        const from = frames[frames.length - 1].s - keepMs;
+        while (frames.length && frames[0].s < from) frames.shift();
+        // A scoreboard change can outlive the frame that brought it.
+        while (huds.length > 1 && huds[1].s < from) huds.shift();
+      },
+      at(stamp) { return index(frames, stamp); },
+      hud(stamp) { return huds.length ? huds[Math.max(0, index(huds, stamp))].h : null; },
+      reset() { frames.length = huds.length = 0; }
+    };
+  }
+
   // The four frame-stream games share one network clock. Keep the full tail
   // through congestion. Retire it early only after twelve individually timed,
   // synced arrivals with a narrow spread. Draining a queue in a burst, a
@@ -279,5 +325,5 @@
     };
   }
 
-  return { createDelay, plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
+  return { createDelay, createFrameWindow, recoverLoop, plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
 });

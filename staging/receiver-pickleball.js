@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 196;
+  const RECEIVER_VERSION = 197;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -685,7 +685,7 @@
     // first serve until then, so what stutters is a court where nobody moves yet. An older phone plays on underneath, as
     // it did while a sheet was missing. Never longer than `START.cap` from the match coming on (the phones' own cap is
     // 4 s). A negotiated court start waits for advancing draws instead. The hello's `hold: 0` (benches) starts as receiver 96 did. Not on a manual clock (the film, tests' own draws).
-    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100, loopTimeout: 750 };
+    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100 };
     let loading = 0, holdOn = !options.manualClock, starting = null, matchAt = null, statsEvery = 2000;
     // Receiver 109: when the match's own frames began to show (warm reports count from here), null while none do.
     let shownAt = null;
@@ -1199,7 +1199,7 @@
       canvas.style.visibility = view === "match" && drawn ? "visible" : weak && view !== "off" ? canvas.style.visibility : "hidden";
       if (hud) hud.style.visibility = view === "match" && drawn ? "visible" : "hidden";
       if (splitScreen && splitScreen.layer) splitScreen.layer.style.visibility = view === "match" && drawn ? "visible" : "hidden";
-      if (view === "match" || view === "result") start(); else stop();
+      if (view === "match") start(); else stop();
       showStill();
     }
 
@@ -1249,6 +1249,7 @@
     // and the phone's sounds that much further behind): frames held up by the TV itself, handled after its first
     // animation frame back, which receiver 79's rule (60 ms since the last animation frame) did not catch.
     let lastTickGap = 0;
+    let armedAt = 0;
     function frame() {
       raf = 0;
       if (!running) return;
@@ -1264,21 +1265,7 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
-    // A resumed Cast session can keep receiving frames while the browser
-    // no longer calls its scheduled draw. Only re-arm a court we still own.
-    // Preserve the load budget and never count packets as visible frames.
-    function recoverLoop(local) {
-      if (options.manualClock || !pickleballWanted || view !== "match" || !starting) return;
-      const last = Math.max(lastTick || 0, starting.at, starting.rearmed || 0);
-      if (local - last < START.loopTimeout) return;
-      starting.rearmed = local;
-      starting.last = null;
-      starting.previous = null;
-      starting.steady = 0;
-      stop();
-      start();
-    }
-    function start() { if (running) return; running = true; lastTick = null; sizeCanvas(); if (!options.manualClock) raf = requestAnimationFrame(frame); }
+    function start() { if (running) return; running = true; armedAt = now(); lastTick = null; sizeCanvas(); if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
     let arrivals = [];
@@ -1394,8 +1381,10 @@
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {
+            if (running && view === "match" && !options.manualClock && pickleballWanted) {
+              tvGame.recoverLoop(local, lastTick, armedAt, starting, stop, start);
+            }
             if (!tallRequested && message.o.some(op => op && op[0] === "P" && op[5] === 1)) loadTall();
-            recoverLoop(local);
             stats.frames += 1;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }

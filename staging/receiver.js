@@ -20,8 +20,12 @@
   };
 
   function element(id) { return document.getElementById(id); }
-  function text(id, value) { element(id).textContent = value == null ? "" : String(value); }
-  function setVisible(target, visible) { target.hidden = !visible; }
+  function write(node, value) {
+    const words = value == null ? "" : String(value);
+    if (node.textContent !== words) node.textContent = words;
+  }
+  function text(id, value) { write(element(id), value); }
+  function setVisible(target, visible) { if (target.hidden !== !visible) target.hidden = !visible; }
   // A line under a result or a break as the phone words it: its default only
   // when it sends none (an older phone), nothing at all when it sends ""
   // (a raised hand does nothing there; receiver 107).
@@ -39,8 +43,8 @@
     container.classList.toggle("is-holding", value > 0);
     container.querySelector(".hold-fill").style.strokeDashoffset = String(RING * (1 - value));
     const words = container.querySelector(".hold-label");
-    words.textContent = label || "";
-    words.hidden = !label;
+    write(words, label);
+    setVisible(words, !!label);
   }
   window.RallycadeHold = renderHold;
 
@@ -88,11 +92,11 @@
     renderEyebrow(positioning.eyebrow || "FIND YOUR CREASE");
     text("positioning-title", positioning.title || positioning.instruction);
     text("positioning-detail", positioning.detail || "");
-    element("positioning-detail").hidden = !positioning.detail;
+    setVisible(element("positioning-detail"), !!positioning.detail);
     text("positioning-hand", positioning.hand || "");
-    element("positioning-hand").hidden = !positioning.hand;
+    setVisible(element("positioning-hand"), !!positioning.hand);
     const hold = element("positioning-hold");
-    hold.hidden = !positioning.canHold;
+    setVisible(hold, positioning.canHold);
     if (positioning.canHold) renderHold(hold, positioning.progress, positioning.holdLabel || "Raise both hands to play");
   }
 
@@ -143,11 +147,10 @@
     // Sized by its length (build 153): one line if it can, two at most.
     const size = core.resultHeadlineSize(headline, window.innerWidth || 1280);
     element("result-headline").style.fontSize = size.fontPx + "px";
-    text("result-score", result.score.toLocaleString("en-US"));
+    text("result-score", result.scoreText || result.score.toLocaleString("en-US"));
     text("result-caption", result.caption);
     // Build 123 phones send the innings' own score and words ("97/1",
     // "Raise both hands to bat again"); older ones only the number.
-    if (result.scoreText) text("result-score", result.scoreText);
     // Receiver 107 (Nov 22 2026): an empty hint from the phone is no line at
     // all, never the raise-hand default (core.tvLine).
     tvLine("result-hint", result.hint, core.RESULT_HINT);
@@ -371,14 +374,39 @@
     if (play) renderHolding(lastState, sceneLost);
   }
 
+  // During bowling the game channel still refreshes the underlying score
+  // card. Never rebuild its lists, or the other static panels, for a new
+  // sequence alone. The photo, ring and live channels update independently.
+  let panelKey = null;
+  function updatePanel(state) {
+    const panel = state.result || state.cricketDuelHandoff || state.cricketDuelResult || state.timingCheck;
+    if (!panel) { panelKey = null; return; }
+    const key = state.screen + "/" + window.innerWidth + "/" + JSON.stringify(panel);
+    if (key === panelKey) return;
+    if (state.result) renderResult(panel);
+    else if (state.cricketDuelHandoff) renderDuelHandoff(panel);
+    else if (state.cricketDuelResult) renderDuelResult(panel);
+    else renderTimingCheck(panel);
+    panelKey = key;
+  }
+
   function render(rawState) {
     const state = core.normalizeState(rawState);
+    // Full-match bowling alone streams over the running score card. The
+    // chase, final result and Home arrive on a separate channel and must
+    // dismiss that camera even when the scene stop did not arrive.
+    const scene = window.__rallycadeScene;
+    if (scene && scene.finishBowling && (state.screen !== "result" ||
+        (state.game && state.game !== "cricket"))) scene.finishBowling();
     window.__slipsparkReceiverState = state;
-    app.dataset.screen = state.screen;
-    app.dataset.sequence = String(state.sequence);
-    app.dataset.phase = state.cricket?.phase || state.screen;
-    const shown = screens[state.screen];
-    new Set(Object.values(screens)).forEach((screen) => setVisible(screen, screen === shown));
+    if (!lastState || lastState.screen !== state.screen) {
+      app.dataset.screen = state.screen;
+      const shown = screens[state.screen];
+      new Set(Object.values(screens)).forEach(screen => setVisible(screen, screen === shown));
+    }
+    const sequence = String(state.sequence), phase = state.cricket?.phase || state.screen;
+    if (app.dataset.sequence !== sequence) app.dataset.sequence = sequence;
+    if (app.dataset.phase !== phase) app.dataset.phase = phase;
     if (state.positioning) renderPositioning(state.positioning);
     lastState = state;
     // Receiver 117: the game the player is in, when the phone names it (`game`, phones from receiver 117's change on): chosen as the
@@ -387,12 +415,8 @@
     if (state.game) selectGame(state.game);
     else if (CRICKET_SCREENS.has(state.screen)) selectGame("cricket");
     if (!PLAY_SCREENS.has(state.screen)) stadiumThisPlay = false;
-    if (PLAY_SCREENS.has(state.screen)) renderHolding(state, sceneLost);
     updateHold();
-    if (state.result) renderResult(state.result);
-    if (state.cricketDuelHandoff) renderDuelHandoff(state.cricketDuelHandoff);
-    if (state.cricketDuelResult) renderDuelResult(state.cricketDuelResult);
-    if (state.timingCheck) renderTimingCheck(state.timingCheck);
+    updatePanel(state);
     if (cardView) cardView.update(state);
     if (welcomeView) welcomeView.update(state);
     if (celebrationView) celebrationView.update(state);
@@ -501,6 +525,14 @@
       if (!cardView) return;
       cardView.apply();
       if (!covered) cardView.release();
+    },
+    // With both streams silent, clearing the pitch alone would leave
+    // the old bowling score underneath. Show the normal standby page
+    // without advancing the phone's sequence or changing sports.
+    onBowlingTimeout() {
+      if (lastState && lastState.screen === "result" && game === "cricket") {
+        render({ screen: "ready", sequence: lastState.sequence, game });
+      }
     },
     heldKeep: cardView ? cardCore.KEEP : 0,
     // Receiver 111: the stadium coming on is an innings (the game state's cricket screen), not a full match's bowling
