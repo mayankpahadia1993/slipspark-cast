@@ -535,7 +535,7 @@
 
     let view = "off", readyWords = null, resultWords = null, words = core.matchWords(null, "fight");
     let drawn = false, raf = 0, running = false, debug = false, lastKey = "", lastPersons = null, stillKey = "";
-    const stats = { draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
+    const stats = { repeats: 0, draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
 
     // A person whose picture is not here keeps the last picture drawn: the frame's own, with the persons of the last
     // whole draw in place of its own.
@@ -561,13 +561,13 @@
     }
 
     // Draws the frame for TV time `local`; true when something was drawn.
-    function drawAt(local) {
+    function drawAt(local, tick) {
       const shown = playout.at(local);
       if (!shown || !ctx) return false;
       const key = shown.first.n + ":" + shown.first.s + ":" + (shown.next ? shown.u.toFixed(3) : "0") + ":" + generation + ":" + canvas.width;
       clock = local;
       const view2 = core.hudView(shown.hud, words, shown.frame.c, shown.frame, core.STAGE.width, core.STAGE.height);
-      if (key === lastKey) { renderHUD(view2); return false; }
+      if (key === lastKey) { if (tick) stats.repeats++; renderHUD(view2); return false; }
       const started = now();
       // What this frame says is coming is decoded before it is drawn.
       ahead(shown.first.ops);
@@ -840,7 +840,7 @@
       send({ t: "go", ms: Math.round(since), why: steady || (s.wait && settled) ? "steady" : "cap",
         shown: s.shown === null ? null : Math.round(s.shown), held: heldNow().mb });
     }
-    function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; cold = 0; layers = 0; }
+    function resetStats(t) { stats.repeats = 0; stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; cold = 0; layers = 0; }
 
     function cover(waiting) {
       if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("boxing", waiting);
@@ -877,7 +877,7 @@
       if (!running) return;
       const t = now();
       if (view === "match") {
-        const drew = drawAt(t);
+        const drew = drawAt(t, true);
         stepStart(t, drew);
         if (!starting && perf && !options.canvasWidth && perf.frame(t, drew, currentPlan(), canvas.width)) { sizeCanvas(); drawAt(t); }
       }
@@ -907,7 +907,7 @@
       };
       // Cricket's warm reports: one in the round's first 8 s while its pictures still load, or with a picture missing,
       // says `warm`, so no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loading.count + decoding.size, missing: message.missing }, weak)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loading.count + decoding.size, missing: message.missing }, weak, stats.repeats, seconds)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);

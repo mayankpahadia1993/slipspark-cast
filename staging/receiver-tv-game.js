@@ -96,7 +96,14 @@
 
   // `stats` as measured; `state` as cricket's warmReport takes it ({sinceOn, uploading, received, loading, missing});
   // `weak`: the TV draws its weak plan.
-  function report(stats, state, weak) {
+  function report(stats, state, weak, repeats, seconds) {
+    // Both phones use fps as the light game's display loop. Between turns a
+    // callback can present the same picture without repainting it. Only count
+    // those measured callbacks, never loading, manual draws or a stalled loop.
+    // Preserve the paint rate and the actual gaps for diagnosis.
+    if (!weak && repeats > 0 && seconds > 0 && stats.frames > 0 && stats.fps > 0 && !stats.missing) {
+      stats = Object.assign({}, stats, { drawFps: stats.fps, fps: Math.round((stats.fps + repeats / seconds) * 10) / 10 });
+    }
     const out = scene().warmReport(stats, state || {});
     if (weak) return Object.assign(out === stats ? Object.assign({}, stats) : out, { weak: 1 });
     return out;

@@ -213,7 +213,7 @@
 
     let view = "off", readyWords = null, resultWords = null, words = core.matchWords(null);
     let drawn = false, raf = 0, running = false, debug = false, lastKey = "", stillKey = "", lastPeople = {};
-    const stats = { draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
+    const stats = { repeats: 0, draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
 
     // A person whose picture did not come keeps the last picture drawn of them, where they were: never nobody there.
     function withPeople(scene) {
@@ -234,7 +234,7 @@
     }
 
     // Draws the frame for TV time `local`; true when something was drawn.
-    function drawAt(local) {
+    function drawAt(local, tick) {
       const shown = core.sceneAt(playout, local, store.manifest);
       if (!shown || !ctx || !canvas.width) return false;
       if (!drawn && store.locker && store.locker.waiting(matchAt, local)) return false;
@@ -242,7 +242,7 @@
       // What a game shows behind the pause's words may be its own (the shootout's is never black).
       const waits = !!shown.hud && (shown.hud.p === 1 || shown.hud.p === 2);
       const key = shown.key + ":" + store.generation + ":" + canvas.width + (waits ? ":p" : "");
-      if (key === lastKey) return false;
+      if (key === lastKey) { if (tick) stats.repeats++; return false; }
       const scene = waits && spec.whilePaused ? spec.whilePaused(shown.scene) : shown.scene;
       const started = now(), missing = core.paint(ctx, withPeople(scene), canvas.width, canvas.height, pictures);
       lastKey = key; stillKey = "";
@@ -328,7 +328,7 @@
       }
       if (s.told && drawn) starting = null;
     }
-    function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
+    function resetStats(t) { stats.repeats = 0; stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
 
     // During the disconnect grace period the last match stays on screen,
     // but a returning phone needs a new go for its own clock and frames.
@@ -363,7 +363,7 @@
       if (!running) return;
       const t = now();
       if (view === "match") {
-        const drew = drawAt(t);
+        const drew = drawAt(t, true);
         stepStart(t, drew);
         if (!starting && perf && !options.canvasWidth && perf.frame(t, drew, currentPlan(), canvas.width)) { sizeCanvas(); drawAt(t); }
       }
@@ -394,7 +394,7 @@
       };
       // Cricket's warm reports: one in the match's first 8 s while pictures still load, or with one missing, says `warm`, so
       // no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: !store.ready || (store.locker && store.locker.pending) ? 1 : 0, missing: message.missing }, weak)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: !store.ready || (store.locker && store.locker.pending) ? 1 : 0, missing: message.missing }, weak, stats.repeats, seconds)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);
