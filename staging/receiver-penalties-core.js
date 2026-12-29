@@ -17,7 +17,7 @@
   // Two frames this dark are the cut between two kicks: nothing is drawn between them.
   const UNSEEN = 0.8;
   // Stable sender indexes. Select only bundled files, never a user-supplied path.
-  const GROUNDS = ["classic", "northern-lights"];
+  const GROUNDS = ["classic", "northern-lights", "crown-arch", "rio-sunset", "caldera", "ocean-dome"];
   const ground = (stadium) => stadium ? stadium.ground || 1 : 0;
   const SKY = { PenaltyGoal: "striker", PenaltyGoalmouth: "keeper" };
 
@@ -55,7 +55,7 @@
 
   const validLook = look => Number.isInteger(look) && look >= 0 && look < 128;
   const validKit = kit => Array.isArray(kit) && kit.length === 6 &&
-    [52,7,6,4,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max);
+    [62,17,16,5,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max);
   function wear(message) {
     const look = validLook(message.look) ? message.look : -1;
     if (validKit(message.outfit)) return message.outfit.concat(look);
@@ -294,7 +294,7 @@
 
   // Recolour once when the photographed pose changes. The compact player and the
   // shirt use exactly the same source pixels. Crossfades alternate two poses
-  // on every display tick. Hold that pair only, plus the current print.
+  // on every display tick. Hold that pair only, plus the worn swatches.
   function fitted(ctx, op, pictures, art, atlas, pose, player, variant, sheet, cut, ratio) {
     const brushes = pictures.brushes;
     if (!brushes || !brushes.make || !pose.fit) return false;
@@ -319,19 +319,28 @@
       const c = tile.getContext("2d", {willReadFrequently:true});
       if (!c || !c.getImageData) return false;
       const rig = pose.fit;
-      const country = kit >= 5 && art.colors[kit-5][+keeper].map(color =>
+      const country = art.colors[kit-5] && art.colors[kit-5][+keeper].map(color =>
         [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)));
-      const print = tv.prints[kit-1], style = art.patterns[kit-5];
+      const series = kit-art.colors.length-5;
+      const print = !country && tv.prints[series >= 0 ? series+4 : kit-1], style = art.patterns[kit-5];
       const boot = tv.boots[boots-1], glove = keeper && tv.gloves[gloves-1];
-      let photo;
+      // Offline TV and the full receiver fit directly from the compact
+      // swatches. The dongle branch above uses the pre-baked layers only.
+      function fabric(name,rect) {
+        if (!rect) return null;
+        const saved = brushes[name];
+        if (saved && saved.rect === rect && saved.source === atlas.image) return saved.image;
+        tile.width=rect[2]*unit; tile.height=rect[3]*unit;
+        c.drawImage(atlas.image,rect[0]*unit,rect[1]*unit,tile.width,tile.height,0,0,tile.width,tile.height);
+        const image=c.getImageData(0,0,tile.width,tile.height);
+        brushes[name]={rect,source:atlas.image,image};
+        return image;
+      }
+      let photo,swatch,palm,sole;
       try {
-        if (print && (brushes.weave !== print || brushes.printSource !== atlas.image)) {
-          tile.width=print[2]*unit; tile.height=print[3]*unit;
-          c.drawImage(atlas.image,print[0]*unit,print[1]*unit,tile.width,tile.height,0,0,tile.width,tile.height);
-          brushes.threadPrint=c.getImageData(0,0,tile.width,tile.height);
-          brushes.weave=print;
-          brushes.printSource=atlas.image;
-        }
+        swatch=fabric("shirt",print);
+        palm=glove && fabric("glove",tv.palms && tv.palms[gloves-7]);
+        sole=boot && fabric("boot",tv.soles && tv.soles[boots-8]);
         tile.width=w; tile.height=h;
         c.drawImage(source,a[0]*k,a[1]*k,a[2]*k,a[3]*k,0,0,w,h);
         photo=c.getImageData(0,0,w,h);
@@ -339,7 +348,7 @@
         // Some older webviews disallow readback of local pictures.
         return false;
       }
-      const buf=photo.data, swatch=brushes.threadPrint, H=rig.height;
+      const buf=photo.data, H=rig.height;
       const exposure=op.look === undefined ? 0 : player[1]/pose.normal-1;
       function near(x,y,p,r) {
         return p && (x-p[0])*(x-p[0])+(y-p[1])*(y-p[1]) < H*H*r*r;
@@ -349,6 +358,13 @@
         if(buf[i+3]>120 && buf[i]-buf[i+1]>98 && buf[i]-buf[i+2]>105)redChannel[i/4]=1;
       }
       const sample = [0,0,0];
+      function finish(image,point,x,y,hand){
+        const u=.5+(x-point[0])/H/(hand?.102:.091);
+        const v=(hand?.5:1)+(y-point[1])/H/(hand?.114:.067);
+        const n=4*(Math.round(share(u)*(image.width-1))+image.width*Math.round(share(v)*(image.height-1)));
+        for(let k=0;k<3;k++)sample[k]=image.data[n+k];
+        return sample;
+      }
       for(let j=0;j<h;j++) {
         const y=dest[5]+(j+.5)*dest[7]/h, v=(y-rig.waist[1])/H;
         for(let i=0;i<w;i++) {
@@ -373,10 +389,12 @@
             if(near(x,y,rig.held,.072))continue;
             if(glove && (near(x,y,rig.palms[0],.084)||near(x,y,rig.palms[1],.084))) {
               const band=((x+.58*y)*47/H)%1;
-              color=glove[band<.12?0:band<.25?2:1];
+              const hand=rig.palms[near(x,y,rig.palms[0],.084)?0:1];
+              color=palm ? finish(palm,hand,x,y,true) : glove[band<.12?0:band<.25?2:1];
             } else if (boot && (rig.feet ? near(x,y,rig.feet[0],.115)||near(x,y,rig.feet[1],.115) : v>(rig.slide ? .08 : .21))) {
               const stripe=((v+x*.16/H)*18+10)%1;
-              color=boot[stripe<.12?2:stripe<.35?0:3];
+              const foot=rig.feet && rig.feet[near(x,y,rig.feet[0],.115)?0:1];
+              color=sole && foot ? finish(sole,foot,x,y,false) : boot[stripe<.12?2:stripe<.35?0:3];
             }
             light=(r+g+b)/580;
           } else if(kit && (keeper?purple:coral||navy)) {
@@ -391,7 +409,7 @@
               }
             }
             const sock=(keeper || coral) && (foot < .298 || v>.27);
-            const shirt=!sock && (keeper?v<.07:coral&&v<.12), shorts=!shirt&&!sock;
+            const shirt=!sock && (keeper?v<(series>=0?.008:.07):coral&&v<.12), shorts=!shirt&&!sock;
             const t=shirt ? .7+v*2.1 : .12+v*2.25;
             light=Math.max(country&&shorts ? .57 : .32, Math.min(1.42,(r+g+b)/(keeper?225:navy?116:369)));
             if(country) {
@@ -403,8 +421,10 @@
               color=country[shorts?2:shirt?(seam || panel || band || Math.abs(py-110)<2?1:0):v>.32&&v<.341?1:0];
               if(shirt && (stripe||rise))light*=stripe?1.16:.82;
             } else if (print) {
-              const dye=tv.boots[kit-1];
-              if(sock){
+              const dye=series>=0 ? tv.colors[series] : tv.boots[kit-1];
+              if(series>=0 && !shirt){
+                color=dye[shorts ? 2 : foot<.102 || foot>.24 && foot<.257 ? 1 : 0];
+              } else if(sock){
                 color=dye[foot<.102 ? 3 : foot>.24 && foot<.257 ? 2 : 1];
               } else if(shorts) {
                 const piping=Math.abs(u)>.44 && Math.abs(u)<.48;
@@ -461,7 +481,9 @@
   function effect(ctx,pictures,op,frame,x,y,w,h) {
     const art=pictures.manifest.people, atlas=art && art.tv && pictures.sheet("PenaltyPeople");
     if (!atlas) return false;
-    const a=art.tv.effects[op.outfit[3]-1][frame];
+    const effects=art.tv.effects[op.outfit[3]-1];
+    if(!effects) return false;
+    const a=effects[frame];
     const u=atlas.width/art.tv.size[0],v=atlas.height/art.tv.size[1];
     ctx.drawImage(atlas.image,a[0]*u,a[1]*v,a[2]*u,a[3]*v,x,y,w,h);
     return true;

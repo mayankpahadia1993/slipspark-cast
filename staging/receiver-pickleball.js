@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 195;
+  const RECEIVER_VERSION = 196;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -375,6 +375,33 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
+    // The packaged TV uses embedded data URLs for these images so file
+    // origins can read their pixels. Keep at most one map alive at a time.
+    async function printPixels(name) {
+      const path = "prints/" + name + ".webp";
+      const embedded = window.motionBatting && window.motionBatting["pickleball/" + path];
+      const image = await loadImage(embedded || base + path + "?v=" + RECEIVER_VERSION);
+      if (!image) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      return { canvas, c, pixels: c.getImageData(0, 0, canvas.width, canvas.height) };
+    }
+    async function mappedInk(print) {
+      const tile = async (name) => {
+        if (!name) return null;
+        const image = await printPixels("ink-" + name);
+        return image && image.pixels.width === 256 && image.pixels.height === 256 ? image.pixels.data : null;
+      };
+      const outfit = await tile(print.tiles.outfit), paddle = await tile(print.tiles.paddle);
+      const map = await printPixels("map-" + print.asset);
+      if (!map) return null;
+      core.paintMap(map.pixels.data, outfit, paddle);
+      map.c.putImageData(map.pixels, 0, 0);
+      return map.canvas;
+    }
     function dress(image, print, entry, compact) {
       if (!image || !print) return image;
       const current = () => pictures.get(entry.name) === entry;
@@ -397,6 +424,14 @@
           if (ink) {
             c.drawImage(ink, 0, 0, canvas.width, canvas.height);
             if (compact && ink.removeAttribute) ink.removeAttribute("src");
+          }
+        }
+        if (print.tiles) {
+          const ink = await mappedInk(print);
+          if (!current()) { canvas.width = canvas.height = 0; return null; }
+          if (ink) {
+            c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+            ink.width = ink.height = 0;
           }
         }
         // Only a successful print changes scale. If composition failed,
@@ -1315,7 +1350,7 @@
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 4, response: 1, court: 1 };
+              paddle: 1, locker: 5, response: 1, court: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;

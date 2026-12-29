@@ -1377,6 +1377,9 @@
     }
 
     let awaitingOpeningStatus = false;
+    function coveredOpening() {
+      return opening && loadingTitle && !awaitingOpeningStatus && trial && !trial.done;
+    }
     function preparingOpening(local) {
       if (!opening) return false;
       if ((pendingHello || (trial && !trial.done)) && local - onAt < OPENING_TRIAL_MS) return true;
@@ -2125,7 +2128,9 @@
             turn += took;
             if (turn < PACK_TURN_MS) { next(); return; }
             turn = 0;
-            window.setTimeout(next, on ? 4 * PACK_REST_MS : PACK_REST_MS);
+            // A covered walk-out still has no live ball to compete with.
+            // Keep yielding after each strip budget, just as on Cricket Home.
+            window.setTimeout(next, on && !coveredOpening() ? 4 * PACK_REST_MS : PACK_REST_MS);
           }).catch(fail);
         }
         next();
@@ -2169,10 +2174,13 @@
       if ((mask.naturalWidth || mask.width) !== (sheet.naturalWidth || sheet.width) || (mask.naturalHeight || mask.height) !== (sheet.naturalHeight || sheet.height))
         throw new Error("Mismatched batting mask");
     }
-    // The shared sheet's masks: the packed file, or on an older Chromecast (no DecompressionStream) and if the file fails,
-    // the pictures themselves, one at a time and in strips.
+    // Patterned kits used to read another 74 strips from two pictures before
+    // even the first hidden delivery. Unpack just the layers in this kit.
+    // An old TV or a missing file falls back to the original strip reader.
     function loadMasks(page, name, kind) {
-      if (kind === "print" || typeof window.DecompressionStream !== "function" || page.unpacked) {
+      const print = kind === "print";
+      const fallback = print ? "unpackedPrint" : "unpacked";
+      if (typeof window.DecompressionStream !== "function" || page[fallback] || (print && name !== "guard" && name !== "ready")) {
         const sheet = filmFile(name + "-" + kind + (kind === "gear" ? ".png" : ".webp"));
         queuePack(page, kind, (wanted) => keptURL(sheet).then(loadShotPage).then((image) => Promise.resolve().then(() => {
           if (!wanted()) return null;
@@ -2181,16 +2189,17 @@
         }).then((packed) => { if (packed && wanted()) page[kind] = packed; }).finally(() => { if (image.close) image.close(); })));
         return;
       }
-      queuePack(page, "masks", (wanted) => keptURL(PACKED_FILE).then((url) => fetch(url)).then((response) => {
+      const file = print ? "batting-guard/" + name + "-print.bin?v=196" : PACKED_FILE;
+      queuePack(page, print ? "printFile" : "masks", (wanted) => keptURL(file).then((url) => fetch(url)).then((response) => {
         if (!response.ok) throw new Error("Packed masks unavailable");
         return new window.Response(response.body.pipeThrough(new window.DecompressionStream("gzip"))).arrayBuffer();
       }).then((bytes) => {
         if (!wanted()) return;
-        const masks = core.readPackedMasks(bytes);
-        fitsSheet(page, masks.kit);
-        Object.assign(page, masks);
+        const layers = print ? { print: core.readPackedPrint(bytes) } : core.readPackedMasks(bytes);
+        fitsSheet(page, print ? layers.print : layers.kit);
+        Object.assign(page, layers);
       }).catch((error) => {
-        if (wanted()) { page.unpacked = true; report("gear", error); }
+        if (wanted()) { page[fallback] = true; report("gear", error); }
       }), true);
     }
     // A pose of a photograph not packed yet: its own few pixels, read from the sheet (copyDressing's tiles).
@@ -2353,9 +2362,12 @@
       counters.dressed += 1;
     }
 
+    // The 22 extra pickup and follow-through crops use 615 KiB. Keep
+    // the existing guard and trial allowance on every receiver variant.
+    const EXTRA_STROKE_POSES = 22;
     function rememberDressed(id, made) {
       dressed.set(id, made);
-      while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED : MAX_DRESSED)) {
+      while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED + EXTRA_STROKE_POSES : MAX_DRESSED)) {
         const oldest = dressed.keys().next().value;
         const gone = dressed.get(oldest);
         dressed.delete(oldest);
@@ -2682,7 +2694,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + "?v=163";
+    const filmFile = file => "batting-v2/" + file + (file.includes("print") ? "?v=196" : "?v=163");
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2819,14 +2831,19 @@
       const needsGear = !!(gear || (colours && colours[2]));
       const clothes = needsCloth && filmMask(page, name, "kit");
       const gearMap = needsGear && filmMask(page, name, "gear");
-      if (packsFilm()) packPhoto(page);
+      const palette = core.filmPrints(look, gear, printTable);
+      // The two packed downloads are independent. Don't put a full
+      // network round trip for the print behind the equipment file.
+      if (packsFilm()) {
+        packPhoto(page);
+        if (palette && !page.print) loadMasks(page, name, "print");
+      }
       if ((needsCloth && !clothes) || (needsGear && !gearMap)) return null;
       if (!page.pixels && !packsFilm()) {
         try { page.pixels = readbackSource(page.image); }
         catch (error) { report("gear", error); return null; }
       }
-      const palette = core.filmPrints(look, gear, printTable);
-      const print = palette && filmMask(page, name, "print");
+      const print = palette && (packsFilm() ? page.print : filmMask(page, name, "print"));
       if (palette && !print && !page.printRetry && !page.printPackRetry) return null;
       return { clothes, gearMap, print, palette };
     }
@@ -2976,12 +2993,12 @@
     function contactsReady(page, wear) {
       return page.contacts && page.contacts.wear === wear && page.contacts.extended && !page.contacts.jobs.length;
     }
-    function contactJobs(page, wear) {
+    function contactJobs(page, wear, extended = opening) {
       const current = page.contacts && page.contacts.wear === wear ? page.contacts : null;
-      if (current && (!opening || current.extended)) return current.jobs;
+      if (current && (!extended || current.extended)) return current.jobs;
       const jobs = [];
-      const openingPoses = opening && packsFilm() ? new Set() : null;
-      page.contacts = { wear, jobs, extended: opening };
+      const openingPoses = extended && packsFilm() ? new Set() : null;
+      page.contacts = { wear, jobs, extended };
       const shots = ["straightDrive", "coverDrive", "onDrive", "pull"];
       if (packsFilm()) shots.push("loftedCoverDrive", "loftedOnDrive", "loftedStraightDrive", "sweep");
       // A second shot can start below 371 and end above 786. Prepare
@@ -3006,7 +3023,7 @@
       // select a back-foot punch instead of a drive. Prepare the whole
       // clip during positioning so that the field cut needs no mask reads.
       if (options.onDemandFilm) add(0, 2000, ["backFootPunch"]);
-      if (opening) {
+      if (extended) {
         add(561, 786);
         // Leave room for the guard and follow-through.
         const drives = ["straightDrive", "coverDrive", "loftedCoverDrive"];
@@ -3015,6 +3032,11 @@
         // A first-ball yorker was still tinting the bat at the field cut.
         add(300, 1000, ["digOut"]);
         if (openingPoses) {
+          // iPhone 27889 resumed with a square drive, cover drive and cut.
+          // These can start at 138 and keep moving past contact until 2000.
+          // A cold colour operation cost up to 66 ms during that first pan.
+          add(180, 270, ["cut", "coverDrive"]);
+          add(1001, 2000, ["squareDrive", "coverDrive", "cut"]);
           // 27833 opened with a cut. On 27838 the swipe also said cut
           // but the film was a square drive from tick 202, then a pull
           // from 172. Their first unshared pose is at 180. The middle
@@ -3046,19 +3068,29 @@
         cut, wear.look, wear.gear, wear.style);
     }
     function warmFirstContact(page, wear) {
-      if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on || (page.contacts && page.contacts.wear === wear)) return;
-      const jobs = contactJobs(page, wear);
+      if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on) return;
+      // Use Cricket Home and positioning for the entire opening set. Don't
+      // spend any other sport's memory or start another queue on re-hello.
+      const early = packsFilm() && phoneWaitsSteady;
+      const jobs = contactJobs(page, wear, early);
+      const queue = page.contacts;
+      if (!jobs.length || queue.pending) return;
       const generation = pictureLoadGeneration;
       // A webOS launch can finish decoding the field with less than a second
       // of positioning left. Yield between poses without sleeping through it.
-      const delay = options.onDemandFilm ? 8 : 45;
+      const delay = early ? 0 : options.onDemandFilm ? 8 : 45;
       function step() {
+        queue.pending = false;
         if (released || generation !== pictureLoadGeneration || filmReady !== page ||
-            matchWear !== wear || !cricketWanted || on || !jobs.length) return;
+            matchWear !== wear || page.contacts !== queue || !cricketWanted || on || !jobs.length) return;
         warmContact(page, wear, jobs);
-        if (jobs.length) window.setTimeout(step, delay);
+        if (jobs.length) schedule();
       }
-      window.setTimeout(step, delay);
+      function schedule() {
+        queue.pending = true;
+        window.setTimeout(step, delay);
+      }
+      schedule();
     }
 
     function warmFilmKit() {
@@ -4634,14 +4666,17 @@
     function housekeeping(local) {
       // Receiver 113: a picture that came in with the stadium on, warmed in this frame's spare time.
       if (lateWarm.length && tune.cold === 1) warmQueued(local);
-      // Setup may have finished before a single shot was ready. Continue
-      // the same bounded queue one crop per spare frame, only during the
-      // opening hold. Never read a sheet for a speculative contact.
+      // A quick Play can beat the first pose. Use the remaining budget
+      // behind the loading screen, at most three crops per frame. Never
+      // take a second turn from an expensive draw or a live delivery.
       if (opening && (trial || local - onAt < STEADY_COVER_MS) && cricketWanted && senderUsesFilm &&
           matchWear && packsFilm() && filmReady && filmReady.pixels && shotKitReady() &&
           performance.now() - local < LATE_WARM_IDLE_MS) {
         const jobs = contactJobs(filmReady, matchWear);
-        if (jobs.length) warmContact(filmReady, matchWear, jobs);
+        const limit = coveredOpening() ? 3 : 1;
+        for (let i = 0; i < limit && jobs.length && performance.now() - local < LATE_WARM_IDLE_MS; i++) {
+          warmContact(filmReady, matchWear, jobs);
+        }
       }
       // Receiver 77: the start's pictures still to come (the rest waits, restWaits).
       if (preloadQueue.length && preloading < 3) pumpSome();
@@ -4811,6 +4846,9 @@
         wholeSent = false;
         if (firstBall && insetOff && options.waitForGame) leaveBowlingView();
         opening = firstBall && phoneWaitsSteady;
+        // The live layer grows to fit a full swing. A new innings starts
+        // back at guard, so rebuild it there under cover, never mid-ball.
+        if (opening && packsFilm()) dropLiveLayer();
         // A completed preparation list only describes the previous innings.
         // Recheck it once on rematch, before trialStep can use contactsReady.
         if (opening && filmReady && filmReady.contacts && filmReady.contacts.extended) filmReady.contacts = null;
@@ -4989,6 +5027,8 @@
           announcedWear = Array.isArray(message.filmWear) && message.filmWear.length === 3;
           if (announcedWear) selectFilmWear(...message.filmWear);
           else selectFilmWear(null, null, null);
+          // prepareFilm can immediately reuse a decoded page on a new hello.
+          phoneWaitsSteady = message.steady === 1;
           if (senderUsesFilm && cricketWanted) prepareFilm();
           helloGround = groundKey(message.ground);
           // Receiver 85: a phone's new connection sends its pieces anew (Android every cast): each a new look's again.
@@ -4996,8 +5036,6 @@
           helloViews = Array.isArray(message.views) ? message.views : null;
           helloPieces = new Set(Array.isArray(message.pieces)
             ? message.pieces.slice(0, 40).filter((key) => typeof key === "string" && key.length <= 120 && isDressedPiece(key)) : []);
-          // Receiver 65: the phone holds its first ball until the TV draws steadily.
-          phoneWaitsSteady = message.steady === 1;
           steadyWatch.reset();
           wantRehearsal();
           if (readyToAnswer) answerHello(); else pendingHello = true;

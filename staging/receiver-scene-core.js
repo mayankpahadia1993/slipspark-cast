@@ -339,27 +339,36 @@
   // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
   // words (PACKED_MASKS, width, height, then each mask's runs and pixels). RCM2 stores each mask as starts, runs,
   // 256 RGBA colours and one byte per pixel. Only the current pose is expanded. RCM1 keeps its direct RGBA view.
-  const PACKED_MASKS = 0x324d4352;
-  function readPackedMasks(buffer) {
-    if (buffer.byteLength < 28) throw new Error("Not packed masks");
-    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
+  // RCP2 stores one 13-bit swatch per retained pixel. copyPackedFrame widens
+  // it directly into the red and green bytes that filmClothing samples.
+  const PACKED_MASKS = 0x324d4352, PACKED_PRINT = 0x32504352;
+  function readPackedMasks(buffer) { return readPackedLayers(buffer, false); }
+  function readPackedPrint(buffer) { return readPackedLayers(buffer, true); }
+  function readPackedLayers(buffer, print) {
+    const head = print ? 5 : 7;
+    if (buffer.byteLength < head * 4) throw new Error("Not packed masks");
+    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, head);
+    const valid = print ? magic === PACKED_PRINT : magic === PACKED_MASKS || magic === 0x314d4352;
     const starts = (height + 1) * 2;
-    const indexed = magic === PACKED_MASKS;
-    const pixelWords = (length) => indexed ? 256 + Math.ceil(length / 4) : length;
-    if ((!indexed && magic !== 0x314d4352) || !width || !height ||
-        buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + pixelWords(counts[1]) + counts[2] + pixelWords(counts[3])))
-      throw new Error("Not packed masks");
-    let at = 28;
+    const indexed = magic !== 0x314d4352;
+    const layerWords = (runs, length) => starts + runs +
+      (print ? Math.ceil(length / 2) : indexed ? 256 + Math.ceil(length / 4) : length);
+    const size = head + layerWords(counts[0], counts[1]) + (print ? 0 : layerWords(counts[2], counts[3]));
+    if (!valid || !width || !height || buffer.byteLength !== 4 * size) throw new Error("Not packed masks");
+    let at = head * 4;
     const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
     const mask = (runs, pixels) => {
       const strip = { starts: words(starts), runs: words(runs) };
-      if (indexed) {
+      if (print) {
+        strip.data = new Uint16Array(buffer, at, pixels);
+      } else if (indexed) {
         strip.palette = words(256);
         strip.data = new Uint8Array(buffer, at, pixels);
         at += Math.ceil(pixels / 4) * 4;
       } else strip.data = words(pixels);
       return { width, height, rows: height, strips: [strip] };
     };
+    if (print) return mask(counts[0], counts[1]);
     return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
   }
 
@@ -380,7 +389,7 @@
     for (const id of Object.keys(catalog)) {
       const item = catalog[id];
       if (!pieces.includes(item.wire)) continue;
-      if (!palette) palette = new Uint32Array(256);
+      if (!palette) palette = new Uint32Array(8192);
       palette.set(item.swatches, item.start);
     }
     return palette;
@@ -414,9 +423,18 @@
       smoothGuardSleeves(cloth, guardWidth, cloth.length / (4*guardWidth));
     }
     for (let i = 0; i < cloth.length; i += 4) {
-      const paint = print && palette[print[i]];
+      const paint = print && palette[print[i] | ((print[i+1] & 31) << 8)];
       if (paint) {
         const slot = paint >>> 24;
+        // 1..4 are lit materials. Higher values are straight-alpha light,
+        // baked solely into empty pixels around the Inferno blade.
+        if (slot > 4 && !rgba[i+3]) {
+          rgba[i] = (paint >>> 16) & 255;
+          rgba[i+1] = (paint >>> 8) & 255;
+          rgba[i+2] = paint & 255;
+          rgba[i+3] = slot;
+          continue;
+        }
         const luma = (299*rgba[i] + 587*rgba[i+1] + 114*rgba[i+2]) / 1000;
         const scale = slot === 1 ? Math.max(0.17, (luma/227 - 1)*1.62 + 1)
           : slot === 2 ? 1 : slot === 3 ? Math.min(1, luma/238)*1.13 : luma/192;
@@ -1943,7 +1961,7 @@
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, createDongleWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, PACKED_PRINT, readPackedPrint, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };
