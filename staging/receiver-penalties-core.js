@@ -57,7 +57,9 @@
   const validKit = kit => Array.isArray(kit) && kit.length === 6 &&
     [52,7,6,4,4,11].every((max,i)=>Number.isInteger(kit[i]) && kit[i] >= (i===5?-2:0) && kit[i]<=max);
   function wear(message) {
-    return validKit(message.outfit) ? message.outfit : validLook(message.look) ? [message.look] : null;
+    const look = validLook(message.look) ? message.look : -1;
+    if (validKit(message.outfit)) return message.outfit.concat(look);
+    return look < 0 ? null : [0,0,0,0,0,-1,look];
   }
 
   // A frame's message as it is drawn: {n, s, o: [], h, scene: {plate, camera, ops}, skipped}. null for what is no frame.
@@ -263,6 +265,33 @@
     return { shadow, light, dusk, make };
   }
 
+  // Even one JavaScript pixel pass can stall an Ultra for half a second.
+  // Draw only the equipped, pre-fitted layers over the original photograph.
+  // The transparent tile keeps the player's crossfade opacity on the whole
+  // pose. No pixel readback, including during a cache miss or a failed fetch.
+  function dressTile(c, tile, layers, key, pose, player, look, cut) {
+    const layout = layers.layout;
+    if (!layout) return;
+    function draw(name, item, alpha) {
+      const rect = layout[name].index[key], picture = layers.picture(item);
+      if (!rect || !picture || !alpha) return;
+      const [x,y,w,h,dx,dy,dw,dh] = rect;
+      const sx = tile.width / cut[2], sy = tile.height / cut[3];
+      c.globalAlpha = alpha;
+      c.drawImage(picture.image, x,y,w,h, dx*sx,dy*sy,dw*sx,dh*sy);
+    }
+    c.globalCompositeOperation = "source-atop";
+    if (look !== undefined) {
+      const delta = player[1] - pose.normal;
+      draw("skin", delta > 0 ? "light" : "dark", delta / ((delta > 0 ? 2.22 : .91) - pose.normal));
+    }
+    draw("kit", "kit", 1);
+    draw("boots", "boots", 1);
+    draw("gloves", "gloves", 1);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
+  }
+
   // Recolour once when the photographed pose changes. The compact player and the
   // shirt use exactly the same source pixels. Crossfades alternate two poses
   // on every display tick. Hold that pair only, plus the current print.
@@ -274,13 +303,19 @@
     const source = alt ? atlas.image : sheet.image;
     const [kit, boots, gloves] = op.outfit || [0,0,0];
     const keeper = op.sheet.startsWith("PenaltyOwnKeeper");
-    const key = [op.sheet, op.frame, variant, op.look, kit, boots, keeper && gloves].join("/");
+    const layers = pictures.layers;
+    const key = [op.sheet, op.frame, variant, op.look, kit, boots, keeper && gloves, layers && layers.revision].join("/");
     const poses = brushes.poses || (brushes.poses = []);
     const hit = poses.findIndex(p => p.key === key && p.source === source && p.atlas === atlas.image);
     const entry = hit >= 0 ? poses.splice(hit, 1)[0] : poses.length === 2 ? poses.pop() : { tile: brushes.make(1,1) };
     const tile = entry.tile;
     const w = Math.ceil(a[2]*k), h = Math.ceil(a[3]*k);
-    if (hit < 0) {
+    if (hit < 0 && layers) {
+      tile.width = w; tile.height = h;
+      const c = tile.getContext("2d");
+      c.drawImage(source, a[0]*k,a[1]*k,a[2]*k,a[3]*k,0,0,w,h);
+      dressTile(c, tile, layers, variant || op.sheet+"#"+op.frame, pose, player, op.look, a);
+    } else if (hit < 0) {
       const c = tile.getContext("2d", {willReadFrequently:true});
       if (!c || !c.getImageData) return false;
       const rig = pose.fit;
@@ -397,8 +432,8 @@
         }
       }
       c.putImageData(photo,0,0);
-      entry.key = key; entry.source = source; entry.atlas = atlas.image;
     }
+    entry.key = key; entry.source = source; entry.atlas = atlas.image;
     poses.unshift(entry);
     ctx.drawImage(tile,dest[4],dest[5],dest[6],dest[7]);
     if(op.look!==undefined) {
@@ -646,5 +681,5 @@
     return current;
   }
 
-  return { VERSION, LETTERS, STAGE, DARK, JUMP, GROUNDS, ground, stadiumFiles, wear, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
+  return { fitted, VERSION, LETTERS, STAGE, DARK, JUMP, GROUNDS, ground, stadiumFiles, wear, decodeOp, decodeFrame, blend, createPlayout, sceneAt, patches, brushes, paint, emptyScene, dots, matchWords, hudView, readyView, resultView, memoryPlan, files, peopleFile, frameOf, inHands, gameAfter };
 });

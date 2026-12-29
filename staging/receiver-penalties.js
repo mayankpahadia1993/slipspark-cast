@@ -155,7 +155,7 @@
     }
     function decode(blob, file) {
       if (typeof window.createImageBitmap === "function" && options.bitmaps !== false) {
-        const wanted = plan.resize === 1 && !file.fit ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
+        const wanted = file.native || (plan.resize === 1 && !file.fit) ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
         return wanted.then((image) => ({ image, width: image.width, height: image.height }));
       }
       return new Promise((ok, no) => {
@@ -220,7 +220,8 @@
     const heldMB = () => Math.round((heldBytes + locker.bytes) / 1e5) / 10;
     const pictures = {
       get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, get brushes() { return brushes; },
-      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => name === "PenaltyPeople" ? locker.picture : held.get(name) || null,
+      get layers() { return plan && compact(plan) ? layers : null; },
+      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => name === "PenaltyPeople" ? locker.picture("people") : held.get(name) || null,
       // A weak dongle keeps the aurora's sky still, as pickleball's does.
       stadium: (_, name) => held.get(name) || null,
       get seconds() { return weak || activeGround !== 1 ? null : now() / 1000; }
@@ -242,13 +243,29 @@
       stop();
       letGo();
     }
-    // All supported outfits share one sheet. A change of shirt only
-    // invalidates the fitted poses, never the sheet.
-    const locker = tvGame.createLocker({
-      fileFor: (plan) => core.peopleFile(manifest, plan), get, decode, close,
-      came(picture) { generation += 1; warm(picture); },
+    // Compact Cast clients load ready-made patches. Packaged offline TVs
+    // and full-size screens keep using their local high-resolution recipe.
+    const compact = p => p.set === "small" && !options.localImages;
+    const patch = (name, id) => id ? {url: "locker/" + name + "-" + id + ".webp", native: true} : null;
+    const locker = tvGame.createLockerLayers({
+      people: p => core.peopleFile(manifest, p),
+      layout: (p,w) => compact(p) && (w[0] || w[1] || w[2] || w[6] >= 0) && {info: "locker/poses.json"},
+      kit: (p,w) => compact(p) && patch("kit", w[0]),
+      boots: (p,w) => compact(p) && patch("boots", w[1]),
+      gloves: (p,w) => compact(p) && patch("gloves", w[2]),
+      light: (p,w) => compact(p) && w[6] >= 0 && patch("skin", 2),
+      dark: (p,w) => compact(p) && w[6] >= 0 && patch("skin", 1)
+    }, {
+      get, decode, close,
+      came(picture) { generation += 1; if (picture) warm(picture); },
       failed(error) { report("people", error); }
     });
+    let selected = null;
+    const layers = {
+      get revision() { return generation; },
+      get layout() { const result = locker.appearance("layout", selected); return result && result.art; },
+      picture: locker.picture
+    };
     // Load only the current stadium and publish both views together. A late response from the
     // previous match must never replace the new ground or keep an extra set of bitmaps alive.
     let currentGround = 0, activeGround = 0, incoming = null, latestSky = null;
@@ -285,7 +302,7 @@
       });
     }
     function letGo() {
-      locker.release(); currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
+      locker.release(); selected = null; currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
       brushes = null;
       epoch += 1;
       held.forEach(close);
@@ -567,7 +584,8 @@
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
-            locker.select(core.wear(message));
+            selected = core.wear(message);
+            locker.select(selected);
             stats.frames += 1; stats.skipped += decoded.skipped;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -593,7 +611,7 @@
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
       loaded: () => loadedAt !== null, get failed() { return failed; },
-      stats: () => maybeReport(true), held: () => ({ files: held.size + (locker.picture ? 1 : 0), mb: heldMB(), plan: plan ? plan.name : null, releases }),
+      stats: () => maybeReport(true), held: () => ({ files: held.size + locker.files, mb: heldMB(), plan: plan ? plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };
   }

@@ -162,6 +162,28 @@
     };
   }
 
+  // Games with independent pieces keep unchanged sheets when one slot
+  // changes. All selected sheets share the same opening deadline. A missing
+  // or late piece uses the normal loader's fallback and release rules.
+  function createLockerLayers(recipes, options) {
+    const slots = {};
+    for (const [key, fileFor] of Object.entries(recipes)) {
+      slots[key] = createLocker(Object.assign({}, options, { fileFor }));
+    }
+    const all = Object.values(slots);
+    return {
+      configure(plan) { for (const s of all) s.configure(plan); },
+      select(wear) { for (const s of all) s.select(wear); },
+      release() { for (const s of all) s.release(); },
+      waiting(start, now) { return all.some(s => s.waiting(start, now)); },
+      get pending() { return all.some(s => s.pending); },
+      get bytes() { return all.reduce((sum, s) => sum + s.bytes, 0); },
+      get files() { return all.reduce((n, s) => n + (s.picture ? 1 : 0), 0); },
+      picture(key) { return slots[key].picture; },
+      appearance(key, wear) { return slots[key].appearance(wear); }
+    };
+  }
+
   function starting(at, wait) {
     return { at, wait, shown: null, steady: 0, last: null, freshAt: null, told: false };
   }
@@ -187,5 +209,5 @@
     return { steady, settled, expired };
   }
 
-  return { plan, width, createPerf, report, remembered, keys, starting, opening, createLocker };
+  return { plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
 });
