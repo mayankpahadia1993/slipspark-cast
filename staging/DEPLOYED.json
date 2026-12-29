@@ -1,26 +1,39 @@
 {
   "environment": "staging",
-  "commit": "2da454ffca06a42680d0e822074e64d1a7665f24",
-  "subject": "Stage Cast 194 opening field priorities from #1534 over the cumulative 193 receiver",
-  "receiverTree": "06487e4c536a67bdc0290ff2496b0ae0c83a5ec7",
-  "revision": 194,
-  "deployedAt": "2026-12-29T08:38:43Z",
+  "commit": "49c13a36b97a8d3e15c85d9d5a267acc470e2a38",
+  "subject": "Stage Cast 195 with the Cricket shoulder fix from #1543 over 194",
+  "receiverTree": "9067a8c85981d972b796e3180633ade546e07190",
+  "revision": 195,
+  "deployedAt": "2026-12-29T10:01:57Z",
   "previous": {
-    "tree": "d7f1a7e3d8429fd7dfa5f73da5d81059e5284e77",
+    "tree": "06487e4c536a67bdc0290ff2496b0ae0c83a5ec7",
     "changed": [
+      "README.md",
       "index.html",
       "receiver-pickleball.js",
-      "receiver-scene.js"
+      "receiver-scene-core.js"
     ]
   },
   "earlier": [
     {
+      "tree": "d7f1a7e3d8429fd7dfa5f73da5d81059e5284e77",
+      "changed": [
+        "README.md",
+        "index.html",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js"
+      ]
+    },
+    {
       "tree": "9ead8469ab6ae8cb0d70c014c9025efdd1c55ed9",
       "changed": [
+        "README.md",
         "index.html",
         "receiver-boxing-core.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
+        "receiver-scene-core.js",
         "receiver-scene.js",
         "receiver-tv-game.js",
         "receiver.js"
@@ -29,6 +42,7 @@
     {
       "tree": "63392d87bf487a8ac807535401a43d62c15db09f",
       "changed": [
+        "README.md",
         "badminton/BadmintonCourt.webp",
         "badminton/BadmintonNetLayer.webp",
         "badminton/small/BadmintonCourt.webp",
@@ -37,6 +51,7 @@
         "receiver-boxing-core.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
+        "receiver-scene-core.js",
         "receiver-scene.js",
         "receiver-tv-game.js",
         "receiver.js"
@@ -45,6 +60,7 @@
     {
       "tree": "fcd6b41bd8ffa70bafb4c4c9d4ea206072d6fd18",
       "changed": [
+        "README.md",
         "badminton/BadmintonCourt.webp",
         "badminton/BadmintonNetLayer.webp",
         "badminton/small/BadmintonCourt.webp",
@@ -56,25 +72,7 @@
         "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "a94717abef5c12862ac7182a45dcd0dfea905149",
-      "changed": [
-        "badminton/BadmintonCourt.webp",
-        "badminton/BadmintonNetLayer.webp",
-        "badminton/small/BadmintonCourt.webp",
-        "badminton/small/BadmintonNetLayer.webp",
-        "index.html",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-game.js",
-        "receiver-penalties.js",
-        "receiver-pickleball-core.js",
-        "receiver-pickleball.js",
+        "receiver-scene-core.js",
         "receiver-scene.js",
         "receiver-tv-game.js",
         "receiver.js"
