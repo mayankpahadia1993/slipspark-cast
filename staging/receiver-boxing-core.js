@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.RallycadeBoxingCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
   // Boxing on the TV (receiver 146, Dec 19 2026; docs/design/BOXING.md "The TV", docs/design/BOXING_SCENE.md). The phone
@@ -203,9 +203,10 @@
   // arrival stands in for the clocks' offset.
   function createPlayout(options) {
     const keepMs = (options && options.keepMs) || 2000;
+    const timing = (root.RallycadeTVGame || require("./receiver-tv-game.js")).createDelay(DELAY);
     let frames = [], huds = [];
     let offset = null, provisional = null, delay = DELAY.start;
-    let late = [], lateCount = 0, received = 0, firstLocal = null;
+    let lateCount = 0, received = 0, firstLocal = null;
     function phoneTime(local) {
       const o = offset !== null ? offset : provisional;
       return o === null ? null : local - o;
@@ -225,11 +226,10 @@
         if (offset === null && provisional === null) provisional = local - frame.s;
         if (firstLocal === null) firstLocal = local;
         const arrived = phoneTime(local);
-        if (arrived !== null && !stalled && local - firstLocal >= DELAY.warmup) {
+        if (arrived !== null && local - firstLocal >= DELAY.warmup) {
           const lateness = arrived - frame.s;
-          late.push(lateness);
-          if (late.length > DELAY.window) late.shift();
-          if (lateness > delay) lateCount += 1;
+          timing.add(frame.s, local, lateness, offset !== null, stalled);
+          if (!stalled && lateness > delay) lateCount += 1;
         }
         frames = frames.filter((f) => f.s !== frame.s);
         frames.push(frame);
@@ -247,17 +247,9 @@
         huds = before ? [before].concat(kept) : kept;
         return true;
       },
-      target(frameGap) {
-        if (late.length < 8) return DELAY.start;
-        return clamp(percentile(late, 0.9) + (frameGap || 33) + DELAY.margin, DELAY.least, DELAY.most);
-      },
-      settle(target, dt) {
-        const ms = clamp(Number.isFinite(dt) ? dt : 33, 0, 100);
-        if (target > delay) delay = Math.min(target, delay + DELAY.up * ms / 1000);
-        else if (target < delay) delay = Math.max(target, delay - DELAY.down * ms / 1000);
-        return delay;
-      },
-      forgetLateness() { delay = DELAY.start; late = []; lateCount = 0; firstLocal = null; },
+      target(frameGap) { return timing.target(frameGap, false); },
+      settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
+      forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
       at(local) {
         const now = phoneTime(local);
         if (now === null || !frames.length) return null;
@@ -274,7 +266,7 @@
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
         return { moment: t, first: a, next: b, u, frame: blendFrames(a, b, u), hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
       },
-      reset() { frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
+      reset() { frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 

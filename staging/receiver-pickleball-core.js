@@ -271,12 +271,12 @@
   // stands in for the clocks' offset.
   function createPlayout(options) {
     const keepMs = (options && options.keepMs) || 2000;
+    const timing = (root.RallycadeTVGame || require("./receiver-tv-game.js")).createDelay(DELAY);
     let frames = [];
     let huds = [];
     let offset = null, provisional = null;
     let delay = DELAY.start;
     let fast = false, contact = -Infinity, contactAt = -Infinity;
-    let late = [];
     let lateCount = 0, received = 0;
     // The match's first arrival (`DELAY.warmup`).
     let firstLocal = null;
@@ -308,11 +308,10 @@
         if (offset === null && provisional === null) provisional = local - frame.s;
         if (firstLocal === null) firstLocal = local;
         const arrived = phoneTime(local);
-        if (arrived !== null && !stalled && local - firstLocal >= DELAY.warmup) {
+        if (arrived !== null && local - firstLocal >= DELAY.warmup) {
           const lateness = arrived - frame.s;
-          late.push(lateness);
-          if (late.length > DELAY.window) late.shift();
-          if (lateness > delay) lateCount += 1;
+          timing.add(frame.s, local, lateness, offset !== null, stalled);
+          if (!stalled && lateness > delay) lateCount += 1;
         }
         // A frame for a moment already held replaces it (the phone redrew it).
         frames = frames.filter((f) => f.s !== frame.s);
@@ -331,31 +330,12 @@
         huds = before ? [before].concat(kept) : kept;
         return true;
       },
-      // The delay the arrivals ask for: their 90th percentile lateness, a
-      // frame to blend toward and a margin, within DELAY's bounds.
-      target(frameGap) {
-        if (late.length < 8) return DELAY.start;
-        const tail = percentile(late, 0.9);
-        if (fast && offset !== null && late.length >= 20 && frameGap > 0 && frameGap <= 52 &&
-            tail <= 50 && tail >= 0 && tail - percentile(late, 0.1) <= 18) {
-          return Math.max(50, tail + frameGap * 0.5 + DELAY.margin);
-        }
-        const want = tail + (frameGap || 33) + DELAY.margin;
-        return Math.max(DELAY.least, Math.min(DELAY.most, want));
-      },
-      // Moves the delay toward `target`, `dt` ms after the last time (one
-      // animation frame unless given): up quickly (late frames freeze the
-      // picture), down more gently (each step is a skip).
-      settle(target, dt) {
-        const ms = Math.max(0, Math.min(100, Number.isFinite(dt) ? dt : 33));
-        if (target > delay) delay = Math.min(target, delay + DELAY.up * ms / 1000);
-        else if (target < delay) delay = Math.max(target, delay - DELAY.down * ms / 1000);
-        return delay;
-      },
+      target(frameGap) { return timing.target(frameGap, fast && offset !== null); },
+      settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
       setDelay(value) { delay = value; },
       // The arrivals so far forgotten (receiver 97): those of a match's start came while the TV's page was busy loading and
       // warming its pictures, and their lateness, the TV's own, took the delay to ~215 ms for the match's first seconds.
-      forgetLateness() { delay = DELAY.start; late = []; lateCount = 0; firstLocal = null; },
+      forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
       // The moment shown at `local`, the frame for it (blended) and how old
       // the picture is against the phone (`stale`, ms).
       at(local) {
@@ -382,7 +362,7 @@
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
         return { moment: t, frame: a, ops, push, hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
       },
-      reset() { fast = false; contact = -Infinity; frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
+      reset() { fast = false; contact = -Infinity; frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 

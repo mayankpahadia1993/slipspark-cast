@@ -216,5 +216,68 @@
     return { steady, settled, expired };
   }
 
-  return { plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
+  // The four frame-stream games share one network clock. Keep the full tail
+  // through congestion. Retire it early only after twelve individually timed,
+  // synced arrivals with a narrow spread. Draining a queue in a burst, a
+  // redraw of the same instant or a stalled TV cannot qualify as recovery.
+  function createDelay(bounds) {
+    const samples = [];
+    let lastStamp, lastArrival, low, high, run, congested, sorted;
+    function reset() {
+      samples.length = run = 0;
+      lastStamp = lastArrival = sorted = null;
+      congested = false;
+    }
+    reset();
+    return {
+      reset,
+      add(stamp, local, lag, synced, stalled) {
+        const sentGap = stamp - lastStamp, gap = local - lastArrival;
+        lastStamp = stamp;
+        lastArrival = local;
+        if (stalled) { run = 0; return; }
+        samples.push(lag);
+        if (samples.length > bounds.window) samples.shift();
+        sorted = null;
+        if (lag >= bounds.start) congested = true;
+        if (!synced || !(lag >= 0 && lag <= 60) || sentGap < 10 || sentGap > 85 || gap < 10 || gap > 85) {
+          run = 0;
+          return;
+        }
+        if (!run || lag < high - 18 || lag > low + 18) {
+          low = high = lag;
+          run = 1;
+        } else {
+          low = Math.min(low, lag);
+          high = Math.max(high, lag);
+          run++;
+        }
+        if (congested && run >= 12) {
+          samples.splice(0, samples.length - 12);
+          congested = false;
+        }
+      },
+      target(frameGap, fast) {
+        if (samples.length < 8) return bounds.start;
+        // The display clock normally queries twice per packet. Sort once.
+        if (!sorted) sorted = samples.slice().sort((a, b) => a - b);
+        const tail = sorted[Math.floor(sorted.length * 0.9)];
+        if (fast && sorted.length >= 20 && frameGap > 0 && frameGap <= 52 &&
+            tail <= 50 && tail >= 0 && tail - sorted[Math.floor(sorted.length * 0.1)] <= 18) {
+          return Math.max(50, tail + frameGap * 0.5 + bounds.margin);
+        }
+        return Math.max(bounds.least, Math.min(bounds.most, tail + (frameGap || 33) + bounds.margin));
+      },
+      settle(delay, target, dt) {
+        const ms = Math.max(0, Math.min(100, Number.isFinite(dt) ? dt : 33));
+        if (target > delay) return Math.min(target, delay + bounds.up * ms / 1000);
+        // Up to 1.33 extra ms per 60 Hz draw while recovering. Resume the
+        // original gentle descent near normal or if arrivals turn uneven.
+        const down = run >= 12 && delay > bounds.start ? 2 * bounds.down : bounds.down;
+        return Math.max(target, delay - down * ms / 1000);
+      }
+    };
+  }
+
+  return { createDelay, plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
 });

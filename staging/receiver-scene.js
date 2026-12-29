@@ -33,6 +33,9 @@
     // pixels [l, t, r, b] each, so a draw clears only that (drawFrame); null
     // when that can't be told: cleared whole next time.
     let canvasDrawn = null;
+    // The exact layer left under the moving players on an opaque Ultra canvas.
+    // Its array identity changes on every rebuild or picture invalidation.
+    let fieldUnderPlay = null;
     // Oct 19 2026 (iOS 202 on a 32-bit Chromecast: the weak plan's 854
     // canvas drew no faster than the 1280 one, 7–10 a second, each draw under
     // 10 ms of script; the loop's rate was set by what the TV did besides
@@ -247,13 +250,13 @@
     let artEpoch = 0;
     let pictureLoadGeneration = 0;
 
-    function addImage(key, source) {
+    function addImage(key, source, logicalSize) {
       images.set(key, source);
       artEpoch += 1;
       if (missingPieces.delete(key)) dressingLast = performance.now();
       piecesStalled.delete(key);
       if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
-      sizes.set(key, core.pictureSize(key)
+      sizes.set(key, core.pictureSize(key) || logicalSize
         || { width: source.naturalWidth || source.width, height: source.naturalHeight || source.height });
       needsRedraw = true;
       loading.delete(key);
@@ -401,7 +404,7 @@
       });
     }
 
-    function loadPicture(key, url, blob) {
+    function loadPicture(key, url, blob, logicalSize) {
       const generation = pictureLoadGeneration;
       return decodePicture(key, url, blob).then(({ image, bitmap }) => {
         // Switching games can release the stadium while this image decodes.
@@ -419,7 +422,7 @@
           if (old && old.close) old.close();
           bitmaps.set(key, bitmap);
         }
-        addImage(key, image);
+        addImage(key, image, logicalSize);
         return image;
       });
     }
@@ -807,9 +810,9 @@
         return true;
       }
       loading.add(key);
-      const source = bundled.has(key) ? keptURL("scene-images/" + bundled.get(key))
+      const source = bundled.has(key) ? keptURL("scene-images/" + bundled.get(key)).then(url => loadPicture(key, url))
         : database ? loadCached(key) : Promise.reject(new Error("no cache"));
-      source.then((url) => loadPicture(key, url))
+      source
         .then(() => {
           // The stadium's photos get their GPU layer now, decoded while the
           // setup shows: made at the first frame, it took the first stadium
@@ -1722,10 +1725,10 @@
       });
     }
 
-    function cacheImage(key, blob) {
+    function cacheImage(key, blob, size) {
       if (!database) return;
       try {
-        database.transaction("images", "readwrite").objectStore("images").put(blob, key);
+        database.transaction("images", "readwrite").objectStore("images").put(size ? { blob, size } : blob, key);
         cached.add(key);
       } catch (error) { /* full: the phone sends it again next time */ }
     }
@@ -1734,9 +1737,13 @@
       return new Promise((resolve, reject) => {
         try {
           const read = database.transaction("images", "readonly").objectStore("images").get(key);
-          read.onsuccess = () => read.result ? resolve(objectURL(read.result)) : reject(new Error("gone"));
+          read.onsuccess = () => read.result ? resolve(read.result) : reject(new Error("gone"));
           read.onerror = () => reject(read.error);
         } catch (error) { reject(error); }
+      }).then(entry => {
+        // Older entries and photos with a size in the key are plain blobs.
+        const blob = entry.blob || entry;
+        return loadPicture(key, objectURL(blob), blob, entry.blob && entry.size);
       });
     }
 
@@ -1758,7 +1765,7 @@
         keptURL("scene-images/" + bundled.get(key)).then((url) => loadPicture(key, url)).catch(ask);
       } else if (cached.has(key) && database) {
         loading.add(key);
-        loadCached(key).then((url) => loadPicture(key, url)).catch(ask);
+        loadCached(key).catch(ask);
       } else {
         wanted.add(key);
       }
@@ -1927,7 +1934,15 @@
       if (!uploads.has(key)) noteIncomingPiece(key, false);
       if (isDressedPiece(key)) pieceMoved.set(key, performance.now());
       let upload = uploads.get(key);
-      if (!upload) { upload = { type: message.type, of: message.of, parts: [], count: 0 }; uploads.set(key, upload); }
+      if (!upload) {
+        // QR phones shrink walk-out photos to fit the channel. Hash keys have
+        // no dimensions, but the camera matrices still address the original art.
+        const validSide = n => Number.isInteger(n) && n > 0 && n <= 8192;
+        const size = !core.pictureSize(key) && validSide(message.w) && validSide(message.h)
+          ? { width: message.w, height: message.h } : null;
+        upload = { type: message.type, of: message.of, parts: [], count: 0, size };
+        uploads.set(key, upload);
+      }
       if (upload.parts[message.n] == null) { upload.parts[message.n] = message.d; upload.count += 1; }
       if (upload.count < upload.of) return;
       uploads.delete(key);
@@ -1938,11 +1953,11 @@
       // the page's thread (a script loop over it held the page up).
       fetch("data:" + type + ";base64," + data).then((response) => response.blob()).then((blob) => {
         const url = objectURL(blob);
-        return loadPicture(key, url, blob).then(() => {
+        return loadPicture(key, url, blob, upload.size).then(() => {
           noteIncomingPiece(key, true);
           if (isDressedPiece(key)) piecesHeld.add(key);
           counters.received += 1;
-          cacheImage(key, blob);
+          cacheImage(key, blob, upload.size);
           // Receiver 77: a picture the phone sends during the setup (a dyed
           // kit's piece) is warmed as the receiver's own are, not decoded at
           // the stadium's first frame.
@@ -2982,6 +2997,10 @@
         }
       }
       add(370, 560);
+      // The QR apps can't predict the opening delivery. A short ball can
+      // select a back-foot punch instead of a drive. Prepare the whole
+      // clip during positioning so that the field cut needs no mask reads.
+      if (options.onDemandFilm) add(0, 2000, ["backFootPunch"]);
       if (opening) {
         add(561, 786);
         // Leave room for the guard and follow-through.
@@ -3022,16 +3041,19 @@
         cut, wear.look, wear.gear, wear.style);
     }
     function warmFirstContact(page, wear) {
-      if (!(options.cropLargeSheets || packsFilm()) || on || (page.contacts && page.contacts.wear === wear)) return;
+      if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on || (page.contacts && page.contacts.wear === wear)) return;
       const jobs = contactJobs(page, wear);
       const generation = pictureLoadGeneration;
+      // A webOS launch can finish decoding the field with less than a second
+      // of positioning left. Yield between poses without sleeping through it.
+      const delay = options.onDemandFilm ? 8 : 45;
       function step() {
         if (released || generation !== pictureLoadGeneration || filmReady !== page ||
             matchWear !== wear || !cricketWanted || on || !jobs.length) return;
         warmContact(page, wear, jobs);
-        if (jobs.length) window.setTimeout(step, 45);
+        if (jobs.length) window.setTimeout(step, delay);
       }
-      window.setTimeout(step, 45);
+      window.setTimeout(step, delay);
     }
 
     function warmFilmKit() {
@@ -3464,11 +3486,6 @@
       // Receiver 67: a see-through one is cleared only where the last draw drew
       // (all else is already clear); a rehearsal's own canvas whole.
       const bounded = tune.dirty && tune.layers !== "full";
-      const drawn = rehearsing || opaqueCanvas || !bounded ? null : drawnInto();
-      if (opaqueCanvas) { ctx.fillStyle = "#0c1a17"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-      else if (rehearsing || !canvasDrawn || !bounded) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      else canvasDrawn.forEach((r) => ctx.clearRect(r[0], r[1], r[2] - r[0], r[3] - r[1]));
-      if (!rehearsing) canvasDrawn = null;
       ctx.imageSmoothingQuality = smoothing;
       const cover = coverIndex(frame);
       let from = 0;
@@ -3493,7 +3510,42 @@
       // Receiver 128: with the camera moving (the photo under everything drawn elsewhere than the draw before), no static
       // layer at all (cameraMoved).
       const panning = !rehearsing && cover >= 0 && cameraMoved(frame.o[cover], frame.o);
-      const rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
+      // The transparent renderer already limits clears. On an opaque Ultra,
+      // the ground and fielders occupy most of the canvas. If the very same
+      // layer is still underneath, restore only the old moving pixels from
+      // it. Keep full redraws for pans, weather changes, shade baked into
+      // the canvas, missing bounds and any uncertainty about the backing.
+      const keepField = opaqueCanvas && bounded && tune.cache && !rehearsing &&
+        tune.shade !== "canvas" && cover >= 0 && inCanvas && !panning;
+      const restore = keepField && canvasDrawn && fieldUnderPlay && fieldUnderPlay === staticLayer.keys &&
+        fieldPrefix(frame, from);
+      const previous = canvasDrawn;
+      if (!rehearsing) { canvasDrawn = null; fieldUnderPlay = null; }
+      let drawn = rehearsing || opaqueCanvas || !bounded ? null : drawnInto();
+      let rest;
+      if (restore) {
+        // Fractional coverage at a photo's edges must still blend with the
+        // stadium colour, never with last frame's batter or ball.
+        ctx.fillStyle = "#0c1a17";
+        for (const r of previous) {
+          const x = r[0], y = r[1], w = r[2] - x, h = r[3] - y;
+          ctx.fillRect(x, y, w, h);
+          ctx.drawImage(staticLayer.canvas, x, y, w, h, x, y, w, h);
+        }
+        staticLayer.hits++;
+        staticLayer.draws++;
+        staticLayer.ops += staticLayer.keys.length;
+        rest = { frame, from: from + staticLayer.keys.length, field: staticLayer.keys };
+      } else {
+        if (opaqueCanvas) { ctx.fillStyle = "#0c1a17"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        else if (rehearsing || !previous || !bounded) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        else previous.forEach((r) => ctx.clearRect(r[0], r[1], r[2] - r[0], r[3] - r[1]));
+        rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
+      }
+      if (keepField && rest.field) {
+        fieldUnderPlay = rest.field;
+        drawn = drawnInto();
+      }
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
@@ -3579,9 +3631,11 @@
     function staticable(op) {
       const kind = op[0];
       if (op[2] && op[2] !== "source-over") return false;
-      if (kind === "f") return !(op[7] >= 0);
-      if (kind === "s") return !(op[9] >= 0);
-      if (kind === "i") return !(op[5] >= 0) && !!images.get(op[3]);
+      // Clip and filter indices are local to the frame. Equal indices need
+      // not describe equal shapes, even for otherwise stationary artwork.
+      if (kind === "f") return !(op[7] >= 0 || op[8] >= 0);
+      if (kind === "s") return !(op[9] >= 0 || op[10] >= 0);
+      if (kind === "i") return !(op[5] >= 0 || op[6] >= 0) && !!images.get(op[3]);
       return false;
     }
     // Which of a frame's commands the layer draws: each plain top-level
@@ -3713,6 +3767,26 @@
       staticLayer.key = canvas.width + "x" + canvas.height + "|" + staticLayer.keys.join("|");
       staticLayer.built += 1;
     }
+    // The short path only consumes an identical contiguous prefix. A blended
+    // frame can reuse command arrays for different poses, so never memoize
+    // their current contents. Leave the moving bowler, ball and live slot to
+    // paint(), in their original order.
+    function fieldPrefix(frame, from) {
+      if (!staticLayer.canvas || staticLayer.canvas.width !== canvas.width ||
+          staticLayer.canvas.height !== canvas.height || frame.o.length < from + staticLayer.keys.length) return false;
+      for (let i = 0; i < staticLayer.keys.length; ++i) {
+        const index = from + i;
+        let op = frame.o[index], fresh = !!frame.scratch;
+        if (fresh && frame.__from && frame.__to && frame.__from.o.length === frame.o.length) {
+          const a = frame.__from.o[index];
+          const b = frame.__to.o[frame.__pairs ? frame.__pairs[index] : index];
+          if (a === b) { op = a; fresh = false; }
+        }
+        if (!op || opKey(op, fresh) !== staticLayer.keys[i]) return false;
+      }
+      return true;
+    }
+
     function drawStatic(frame, from, drawn) {
       if (!tune.cache) { lastStaticKeys = null; lastCandidateKey = null; return { frame, from }; }
       staticLayer.draws += 1;
@@ -3731,6 +3805,10 @@
       const same = fresh ? new Array(frame.o.length).fill(null) : null;
       for (let index = from; index < frame.o.length; index += 1) {
         const op = frame.o[index];
+        // boxesOf stops here too. Never serialize the live/inset commands
+        // or the bowler and his moving shadow for a layer that cannot use them.
+        if (op[0] === "L" || op[0] === "l" || op[0] === "B" ||
+            (op[0] === "i" && /^bowler-\d+-/.test(op[3]))) break;
         if (op[0] !== "f" && op[0] !== "s" && op[0] !== "i") continue;
         if (blendedFrom) {
           const partner = pairs ? pairs[index] : index;
@@ -3788,7 +3866,8 @@
       const skip = new Set(used);
       const underTo = tune.under ? first : from;
       const rest = Object.assign({}, frame, { o: frame.o.filter((op, index) => index >= underTo && !skip.has(index)) });
-      return { frame: rest, from: 0 };
+      const field = opaqueCanvas && used.every((index, i) => index === from + i) ? staticLayer.keys : null;
+      return { frame: rest, from: 0, field };
     }
     function dropStaticLayer() {
       staticLayer.key = null;
@@ -4905,7 +4984,7 @@
           announcedWear = Array.isArray(message.filmWear) && message.filmWear.length === 3;
           if (announcedWear) selectFilmWear(...message.filmWear);
           else selectFilmWear(null, null, null);
-          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
+          if (senderUsesFilm && cricketWanted) prepareFilm();
           helloGround = groundKey(message.ground);
           // Receiver 85: a phone's new connection sends its pieces anew (Android every cast): each a new look's again.
           piecesHeld.clear();
@@ -5093,12 +5172,12 @@
         .catch(() => null)
       : Promise.resolve();
 
-    // The phone waits 8 s for `ready` (iOS) and then plays without the
-    // stadium. A slow TV on a crowded Wi-Fi must not spend that on its fonts
-    // or its cache: each gets at most a couple of seconds before the answer.
+    // Start the fonts above in parallel. Neither the capabilities reply nor
+    // stadium image decoding draws text. A slow font must not hold back both
+    // until the phone retries its greeting (1.5 s). Offline films still wait.
     const atMost = (promise, ms) => Promise.race([promise, new Promise((ok) => window.setTimeout(ok, ms))]);
     const { pictures: manifestLoaded, all: bundledLoaded } = loadBundled();
-    Promise.all([atMost(bundledLoaded, 4000), atMost(openCache(), 2000), atMost(fontsReady, 1500)]).then(() => {
+    Promise.all([atMost(bundledLoaded, 4000), atMost(openCache(), 2000)]).then(() => {
       readyToAnswer = true;
       if (pendingHello) { pendingHello = false; answerHello(); }
       // Receiver 60: the pictures start loading as soon as the page is up,

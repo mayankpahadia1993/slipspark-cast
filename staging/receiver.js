@@ -675,6 +675,12 @@
           if (!event.data.firstBall || !event.data.on) window.RallycadeLoading();
         }
         try { scene.handle(event.data); } catch (error) { scene.report("handle", error); }
+        // The first accepted greeting can precede the game screen on another
+        // channel. Apply its ground/kit first. Never let a retry switch sports.
+        if (kind === "hello" && game === null &&
+            ["cricket", "pickleball", "penalties", "badminton", "boxing"].includes(event.data.game)) {
+          selectGame(event.data.game);
+        }
         if (event.data && event.data.t === "scene") {
           if (event.data.on === 1) { sceneLost = false; if (lastState && PLAY_SCREENS.has(lastState.screen)) stadiumThisPlay = true; }
           else stadiumDrawn = false;
