@@ -94,5 +94,32 @@
     return out;
   }
 
-  return { plan, width, createPerf, report, remembered, keys };
+  // A phone that opts in can wait 25 s. Keep five seconds for transport and a lost reply.
+  const START = { cap: 3500, waitCap: 20000, fresh: 350, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
+  function starting(at, wait) {
+    return { at, wait, shown: null, steady: 0, last: null, freshAt: null, told: false };
+  }
+
+  function opening(s, t, drawn, drew, stale) {
+    const since = t - s.at;
+    // A backlog can draw at full speed while the phone is seconds ahead.
+    // Count only new, current pictures. A slower dongle may settle at 15 fps.
+    const current = drawn && drew && (!s.wait || stale <= START.fresh);
+    if (current) {
+      // Start timing again after a stall, even if the next packet is on time.
+      const gap = s.last === null ? Infinity : t - s.last;
+      if (gap > START.fresh) s.freshAt = t;
+      s.steady = gap <= START.steadyGap ? s.steady + 1 : 0;
+      s.last = t;
+    } else if (drew) {
+      s.freshAt = s.last = null;
+      s.steady = 0;
+    }
+    const steady = s.steady >= START.steadyFrames;
+    const expired = since >= (s.wait ? START.waitCap : START.cap);
+    const settled = s.wait ? current && t - s.freshAt >= START.steadyCap : s.shown !== null && since - s.shown >= START.steadyCap;
+    return { steady, settled, expired };
+  }
+
+  return { plan, width, createPerf, report, remembered, keys, starting, opening };
 });

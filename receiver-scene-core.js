@@ -325,23 +325,41 @@
       for (let run = strip.starts[row * 2]; run < last; run += 1) {
         const x = strip.runs[run] >>> 16, length = strip.runs[run] & 0xffff;
         if (x >= right) break;
-        for (let px = Math.max(x, cut.x), end = Math.min(x + length, right); px < end; px += 1) out[shift + px] = strip.data[at + px - x];
+        const start = Math.max(x, cut.x), end = Math.min(x + length, right);
+        if (strip.palette) {
+          for (let px = start; px < end; px++) out[shift + px] = strip.palette[strip.data[at + px - x]];
+        } else {
+          for (let px = start; px < end; px++) out[shift + px] = strip.data[at + px - x];
+        }
         at += length;
       }
     }
     return target;
   }
   // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
-  // words (PACKED_MASKS, width, height, then each mask's runs and pixels), then the clothes' `starts`, `runs` and `data`
-  // and the equipment's. Both read in place. Throws if it isn't one.
-  const PACKED_MASKS = 0x314d4352;
+  // words (PACKED_MASKS, width, height, then each mask's runs and pixels). RCM2 stores each mask as starts, runs,
+  // 256 RGBA colours and one byte per pixel. Only the current pose is expanded. RCM1 keeps its direct RGBA view.
+  const PACKED_MASKS = 0x324d4352;
   function readPackedMasks(buffer) {
+    if (buffer.byteLength < 28) throw new Error("Not packed masks");
     const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
     const starts = (height + 1) * 2;
-    if (magic !== PACKED_MASKS || buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + counts[1] + counts[2] + counts[3])) throw new Error("Not packed masks");
+    const indexed = magic === PACKED_MASKS;
+    const pixelWords = (length) => indexed ? 256 + Math.ceil(length / 4) : length;
+    if ((!indexed && magic !== 0x314d4352) || !width || !height ||
+        buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + pixelWords(counts[1]) + counts[2] + pixelWords(counts[3])))
+      throw new Error("Not packed masks");
     let at = 28;
     const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
-    const mask = (runs, pixels) => ({ width, height, rows: height, strips: [{ starts: words(starts), runs: words(runs), data: words(pixels) }] });
+    const mask = (runs, pixels) => {
+      const strip = { starts: words(starts), runs: words(runs) };
+      if (indexed) {
+        strip.palette = words(256);
+        strip.data = new Uint8Array(buffer, at, pixels);
+        at += Math.ceil(pixels / 4) * 4;
+      } else strip.data = words(pixels);
+      return { width, height, rows: height, strips: [strip] };
+    };
     return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
   }
 
@@ -352,10 +370,62 @@
   // sticker, then the grip, in the phones' order. The Creator kit's helmet
   // and bat are polished instead of tinted, and its helmet takes its `far`
   // stripes when the frame's `width` is given (optional: without it, none).
+  // Match the unchanged colour wire. A player can wear four unrelated
+  // items. Each owns a disjoint range of the shared print sheet's indices.
+  function filmPrints(look, gear, catalog) {
+    if (!catalog) return null;
+    const pieces = String(gear || "").replace(/^g/, "").split("|");
+    pieces.push(String(look || "").split("|").slice(0, 2).join("|"));
+    let palette = null;
+    for (const id of Object.keys(catalog)) {
+      const item = catalog[id];
+      if (!pieces.includes(item.wire)) continue;
+      if (!palette) palette = new Uint32Array(256);
+      palette.set(item.swatches, item.start);
+    }
+    return palette;
+  }
+  // Only the two garment coverage channels are sampled. A three-tap tent
+  // along each axis gives the hard fabric/trim boundary subpixel coverage.
+  // A guard tile is dressed once, before JS or WASM applies the colours.
+  function smoothGuardSleeves(shares, width, height) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 3 || height < 3) return;
+    const stride = width * 4;
+    const left = Math.floor(width/5), right = Math.floor(width*9/10);
+    const top = Math.floor(height/4), bottom = Math.floor(height/2);
+    function line(first, last, step) {
+      let fabric = shares[first], trim = shares[first+1];
+      for (let i = first+step; i < last; i += step) {
+        const f = shares[i], t = shares[i+1];
+        shares[i] = (fabric + 2*f + shares[i+step] + 2) >> 2;
+        shares[i+1] = (trim + 2*t + shares[i+step+1] + 2) >> 2;
+        fabric = f;
+        trim = t;
+      }
+    }
+    for (let y = top; y <= bottom; y++) line(y*stride + left*4, y*stride + right*4, 4);
+    for (let x = left; x <= right; x++) line(top*stride + x*4, bottom*stride + x*4, stride);
+  }
+
   // The blue cloth channel selects a photographed garment swatch. Only the
   // gear mask's cyan denotes grip. Keep alpha and independent Locker slots.
-  function filmClothing(rgba, cloth, gear, wardrobe, hasPads) {
+  function filmClothing(rgba, cloth, gear, wardrobe, hasPads, print, palette, inset, guardWidth = 0) {
+    if (guardWidth && !inset && !wardrobe && !palette) {
+      smoothGuardSleeves(cloth, guardWidth, cloth.length / (4*guardWidth));
+    }
     for (let i = 0; i < cloth.length; i += 4) {
+      const paint = print && palette[print[i]];
+      if (paint) {
+        const slot = paint >>> 24;
+        const luma = (299*rgba[i] + 587*rgba[i+1] + 114*rgba[i+2]) / 1000;
+        const scale = slot === 1 ? Math.max(0.17, (luma/227 - 1)*1.62 + 1)
+          : slot === 2 ? 1 : slot === 3 ? Math.min(1, luma/238)*1.13 : luma/192;
+        for (let c=0; c<3; c++) rgba[i+c] = Math.round(scale * ((paint >>> (16-8*c)) & 255));
+        cloth[i] = cloth[i+1] = cloth[i+2] = 0;
+        if (gear) gear[i] = gear[i+1] = gear[i+2] = 0;
+        continue;
+      }
+      if (inset) continue; // Inset's blue channel is already the grip.
       const id = cloth[i+2], swatch = wardrobe && wardrobe[id];
       cloth[i+2] = 0;
       if (hasPads && gear && !gear[i] && !gear[i+2]) gear[i+1] = (id >= 225 && id <= 232) || id === 241 ? 255 : 0;
@@ -540,19 +610,22 @@
 
   // Source pixels on the guard sheet: shirt, exposed pads, then sleeve to blade
   // for each of the ten pickup rows. Kept in sync with both apps by a parity test.
+  // Trace both edges of the blade past the front pad. At the higher lifts
+  // keep the near elbow inside the moving sleeve, overlapping the shirt.
+  // A straight cut here carries a sliver of kit away from the planted body.
   const GUARD_OUTLINES = [
-    [0,0,118,0,118,53,97,61,81,87,71,103,66,112,55,136,57,139,31,131,0,116],
+    [0,0,118,0,118,53,96,59,83,80,72,95,64,109,56,126,54,134,57,139,31,131,0,116],
     [0,116,29,122,34,124,53,132,55,138,70,146,82,158,108,166,121,171,121,312,0,312],
-    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
-    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
-    [61,63,104,57,118,105,118,312,58,312,60,282,71,210,91,178,79,170,78,155,65,144,62,132,58,132,65,110,67,92],
-    [60,64,103,57,119,107,119,312,58,312,59,280,70,205,91,178,79,170,78,155,65,144,62,132,59,132,65,110,66,92],
-    [58,64,103,57,120,106,120,307,66,307,68,263,74,220,91,178,79,170,78,155,65,144,62,132,62,140,61,117,63,92],
-    [56,72,96,63,120,105,120,306,76,306,79,253,84,199,89,188,91,164,83,153,65,142,54,131,56,117,58,94],
-    [56,72,96,63,130,103,130,306,94,306,94,214,93,181,87,164,84,150,61,138,48,129,49,107],
-    [56,72,96,63,138,100,138,308,100,308,99,197,97,168,88,151,84,144,64,138,44,128,43,101],
-    [56,72,96,63,139,86,139,171,95,166,82,147,76,134,58,131,35,120,34,99],
-    [56,72,96,63,135,88,135,157,83,157,76,126,47,120,32,113,29,100],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,284,81,312,58,312,62,274,67,255,70,235,72,204,75,201,81,200,88,177,85,175,80,171,79,157,70,147,65,137,65,120,68,113,67,108,67,105,67,88],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,97,206,90,235,82,284,82,312,58,312,62,276,67,255,71,234,73,205,77,201,82,201,89,178,81,172,79,158,70,145,66,132,66,120,69,115,69,111,67,106,67,88],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,283,81,312,57,312,61,277,67,255,69,235,72,205,75,201,81,199,88,176,80,170,79,157,70,146,65,137,65,120,67,115,67,109,66,103,67,88],
+    [65,78,68,68,73,62,81,60,89,61,95,65,103,73,119,106,119,203,97,204,91,235,83,284,83,312,59,312,63,276,67,259,71,234,74,204,77,199,82,199,89,177,81,171,79,156,68,144,64,133,63,121,65,118,64,115,63,113,64,109,65,102,66,89],
+    [62,79,65,69,71,62,80,60,89,61,95,65,103,73,120,106,120,204,101,205,93,251,89,283,89,307,66,307,70,270,76,226,78,202,80,196,85,195,91,174,82,168,81,155,67,143,63,133,60,126,60,122,59,118,59,111,62,97],
+    [57,84,60,74,65,66,72,63,80,62,88,64,98,71,120,105,120,242,104,243,101,306,75,306,78,268,82,227,83,197,89,193,94,171,84,165,83,153,69,141,63,132,60,127,56,121,56,114,57,103],
+    [51,85,55,75,60,68,68,64,78,63,88,65,98,71,130,103,130,276,99,274,92,202,92,180,97,177,99,168,91,164,89,151,71,142,62,134,54,131,50,129,50,126,50,119,52,108],
+    [46,86,49,76,55,69,63,65,74,64,88,66,98,71,138,100,138,241,111,241,104,204,96,170,86,151,84,143,69,138,56,131,45,126,47,117,47,104],
+    [39,88,43,79,50,72,60,68,73,66,87,67,98,72,139,86,139,166,97,164,83,150,81,134,66,130,55,127,48,124,39,120,38,116,38,106],
+    [33,91,37,84,43,78,52,72,65,68,84,68,98,72,135,88,135,157,83,157,78,124,63,123,49,120,42,116,35,113,32,108,32,102],
   ];
 
   function plantedGuard(entry, shot, tick, follow) {
@@ -1846,7 +1919,7 @@
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
     percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };

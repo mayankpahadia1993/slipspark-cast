@@ -44,6 +44,32 @@
   }
   window.RallycadeHold = renderHold;
 
+  // Games supply the words and decide when to dismiss. No assets, game
+  // state, timers or progress estimates belong to the cover itself.
+  // A late go or disconnect from the previous sport must not dismiss the new one.
+  let loadingOwner = null;
+  window.RallycadeLoading = (title, detail, owner = "cricket") => {
+    if (!title && loadingOwner !== owner) return;
+    loadingOwner = title ? owner : null;
+    const cover = element("rally-loading");
+    if (!cover) return;
+    if (title) {
+      const heading = element("loading-title"), line = element("loading-detail");
+      if (heading.textContent !== title) heading.textContent = title;
+      if (line.textContent !== (detail || "")) line.textContent = detail || "";
+      line.hidden = !detail;
+    }
+    if (cover.hidden !== !title) {
+      cover.hidden = !title;
+      // The Cast opener can retain its layout just outside the viewport.
+      cover.setAttribute("aria-hidden", title ? "false" : "true");
+    }
+  };
+
+  window.RallycadeLoading.wait = (owner, waiting) => {
+    window.RallycadeLoading(waiting ? "Getting the TV ready" : "", "Allow up to a minute. Play starts automatically.", owner);
+  };
+
   // Build 153: a chase's target is a surprise until the crease, and even
   // there it lands a beat after the line ("… · ? TO WIN" → "… · 24 TO WIN"),
   // as on the phone (TargetRevealText).
@@ -312,6 +338,8 @@
   });
   // A phone has said hello on the scene channel this cast.
   let stadiumPhone = false;
+  let steadyPhone = false;
+  let waitingForScene = false;
   // Receiver 70: the stadium on and drawn over the phone's picture (receiver-scene.js onCover); false again
   // when it goes off or a phone says hello, so the next innings' picture is held until it draws.
   let stadiumDrawn = false;
@@ -325,13 +353,26 @@
     const scene = window.__rallycadeScene;
     if (!lastState) return;
     const play = PLAY_SCREENS.has(lastState.screen);
+    // The game state can beat the opening scene to the TV. Keep the
+    // setup photo and the score out of this gap. The scene takes over
+    // synchronously on scene-on. Older phones still play on the handset.
+    const opening = steadyPhone && !sceneLost && !stadiumThisPlay && play &&
+      document.body.dataset.scene !== "on" && lastState.cricket &&
+      lastState.cricket.phase === "ready" && !lastState.cricket.ballsFaced;
+    if (opening && !waitingForScene) {
+      waitingForScene = true;
+      window.RallycadeLoading.wait("cricket", true);
+    } else if (waitingForScene && !opening) {
+      waitingForScene = false;
+      window.RallycadeLoading();
+    }
     const held = !!scene && play && stadiumThisPlay && scene.holdLast(sceneLost ? "Reconnecting…" : "Loading the stadium…");
     if (!held && scene && scene.holding) scene.holdLast(null);
     if (play) renderHolding(lastState, sceneLost);
   }
 
   function render(rawState) {
-    const state = core.normalizeState(rawState);
+    const state = core.normalizeState(rawState, previewSports);
     window.__slipsparkReceiverState = state;
     app.dataset.screen = state.screen;
     app.dataset.sequence = String(state.sequence);
@@ -358,7 +399,13 @@
   }
 
   const query = new URLSearchParams(window.location.search);
-  const preview = query.get("preview");
+  // Only staging and local test receivers register preview game channels.
+  const previewSports = core.previewSportsAt(window.location);
+  if (!previewSports) {
+    for (const game of ["penalties", "badminton", "boxing"]) query.delete(game);
+  }
+  // A recording of the shootout or of badminton (?penalties=…, ?badminton=…) is looked at without a phone, as a preview is.
+  const preview = query.get("preview") || (query.get("penalties") || query.get("badminton") ? "ready" : null);
   // Receiver 83 (Nov 10 2026, the owner: "If cricket is selected, we should only download cricket. If pickleball is
   // selected, we should only download pickleball."): on a TV (the Cast framework; not a preview or a recording, unless
   // `games=1` for a bench or a test) each game's pictures load once the phone starts or asks for that game, and the
@@ -366,15 +413,21 @@
   // phone sends those, 2.9.9's too. Pickleball: a view other than off, or a frame, on its channel. Nothing at the cast's
   // start: the phones say hello on both channels whatever the player goes on to play.
   const waitForGame = query.get("games") === "1"
-    || (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("specials") && !!(window.cast && window.cast.framework));
+    || (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("boxing") && !query.get("specials") && !!(window.cast && window.cast.framework));
   const CRICKET_SCREENS = new Set(["positioning", "cricket", "timingCheck", "cricketDuelHandoff", "cricketDuelResult"]);
   let game = null;
   function selectGame(next) {
     if (next === game) return;
+    if (loadingOwner && loadingOwner !== next) window.RallycadeLoading.wait(loadingOwner, false);
+    if (window.__rallycadePenalties) window.__rallycadePenalties.selectGame(next);
+    if (window.__rallycadeBadminton) window.__rallycadeBadminton.selectGame(next);
     game = next;
     if (next) app.dataset.game = next; else delete app.dataset.game;
-    if (window.__rallycadeScene && window.__rallycadeScene.selectGame) window.__rallycadeScene.selectGame(next);
+    // Receiver 146: boxing chosen is, to the stadium, what pickleball chosen is: another game has the TV, and the stadium
+    // lets go of what it holds until that game is left (receiver 117; receiver-scene.js is unchanged).
+    if (window.__rallycadeScene && window.__rallycadeScene.selectGame) window.__rallycadeScene.selectGame(next === "boxing" ? "pickleball" : next);
     if (window.__rallycadePickleball && window.__rallycadePickleball.selectGame) window.__rallycadePickleball.selectGame(next);
+    if (window.__rallycadeBoxing && window.__rallycadeBoxing.selectGame) window.__rallycadeBoxing.selectGame(next);
   }
   window.__rallycadeGame = { select: selectGame, get current() { return game; }, waitForGame };
 
@@ -472,6 +525,14 @@
     scene.playRecordingAt(query.get("scene"), Number(query.get("at") || -1));
   }
 
+  // Penalty Shootout (testers) on its own channel (receiver-penalties.js): drawn from the phone's drawing operations. Nothing
+  // of it is built or fetched until a phone starts or asks for the shootout. ?penalties=<recording.json> plays a phone's
+  // recorded messages (scripts/penalties/oracle.sh wire), with &film=1 moment by moment by window.__penaltiesFilm(ms).
+  const penalties = previewSports && window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
+  // Badminton (testers), the same way (receiver-badminton.js on receiver-game.js; scripts/badminton/oracle.sh wire,
+  // window.__badmintonFilm(ms)). The offline TV apps draw badminton themselves and have no such module.
+  const badminton = previewSports && window.RallycadeBadminton && window.RallycadeBadminton.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
+
   // Receiver 74: pickleball (beta) on its own channel (receiver-pickleball.js).
   const pickleballModule = window.RallycadePickleball;
   let filmClock = null;
@@ -500,6 +561,27 @@
     });
   }
 
+  // Receiver 146: boxing (testers) on its own channel (receiver-boxing.js): Shadow Boxing and 1v1 drawn from the phone's
+  // drawing operations. Nothing of it is built or fetched until a phone starts or asks for boxing.
+  // ?boxing=<recording.json> plays a phone's recorded messages (scripts/boxing/oracle.sh wire), with &film=1 drawn moment
+  // by moment by window.__boxingFilm(ms) (scripts/boxing/cast/film.mjs).
+  const boxingModule = previewSports && window.RallycadeBoxing;
+  const boxing = boxingModule && boxingModule.createBoxing({
+    send: (message) => sendBoxing(message),
+    waitForGame,
+    now: () => (filmClock !== null ? filmClock : performance.now()),
+    manualClock: query.get("film") === "1",
+    canvasWidth: Number(query.get("canvas")) || undefined,
+    weak: query.get("weak") === "1" ? true : query.get("weak") === "0" ? false : undefined
+  });
+  let sendBoxing = () => {};
+  window.__rallycadeBoxing = boxing;
+  if (boxing && query.get("boxing")) {
+    boxingModule.playRecording(boxing, query.get("boxing"), {
+      film: query.get("film") === "1", delay: Number(query.get("delay") || 100), setClock: (ms) => { filmClock = ms; }
+    });
+  }
+
   // Dec 1 2026: the "Specials in play" card at a game's start (receiver-specials.js, shared/career/specials-intro.json),
   // sent on the game's own channel (the scene's or pickleball's) as {t: "specials", on: 1|0, k, ...}.
   const specialsModule = window.RallycadeSpecials;
@@ -516,7 +598,7 @@
     } catch (error) { console.error(error); }
   }
 
-  if (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("specials") && window.cast && window.cast.framework) {
+  if (!preview && !query.get("scene") && !query.get("pickleball") && !query.get("boxing") && !query.get("specials") && window.cast && window.cast.framework) {
     const context = window.cast.framework.CastReceiverContext.getInstance();
     let reportFailure = () => {};
     // Receiver 63: one phone owns the TV when a room shares it (receiver-shared.js).
@@ -583,6 +665,7 @@
         if (event.data && event.data.t === "claim") return;
         if (event.data && event.data.t === "hello") {
           stadiumPhone = true;
+          steadyPhone = event.data.steady === 1;
           window.clearTimeout(sceneGone);
         }
         // Receiver 83: the stadium on, or its frames, is cricket selected.
@@ -590,6 +673,10 @@
         if (kind === "specials") { if (specials) specials.handle(event.data); return; }
         if (kind === "scene" && event.data.on !== 1 && specials) specials.clear();
         if ((kind === "scene" && event.data.on === 1) || kind === "f" || kind === "fs" || kind === "b") selectGame("cricket");
+        if (kind === "scene" && waitingForScene) {
+          waitingForScene = false;
+          if (!event.data.firstBall || !event.data.on) window.RallycadeLoading();
+        }
         try { scene.handle(event.data); } catch (error) { scene.report("handle", error); }
         if (event.data && event.data.t === "scene") {
           if (event.data.on === 1) { sceneLost = false; if (lastState && PLAY_SCREENS.has(lastState.screen)) stadiumThisPlay = true; }
@@ -669,8 +756,31 @@
       window.addEventListener("error", (event) => pickleball.report("script", event.message + " @" + event.lineno));
       context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => pickleball.release());
     }
+    if (boxing) {
+      let boxingSender = null, boxingGone = 0;
+      sendBoxing = (message) => { if (boxingSender) context.sendCustomMessage(boxingModule.NAMESPACE, boxingSender, message); };
+      options.customNamespaces[boxingModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
+      context.addCustomMessageListener(boxingModule.NAMESPACE, (event) => {
+        boxingSender = event.senderId;
+        window.clearTimeout(boxingGone);
+        // A boxing view (its ready card, the round, its result) or frame is boxing chosen; its view going off while
+        // boxing is on is no game chosen again (boxingModule.gameAfter, as pickleball's).
+        const next = boxingModule.gameAfter(game, event.data);
+        if (next !== game) selectGame(next);
+        try { boxing.handle(event.data); } catch (error) { boxing.report("handle", error); }
+      });
+      context.addEventListener(window.cast.framework.system.EventType.SENDER_DISCONNECTED, (event) => {
+        if (event.senderId !== boxingSender) return;
+        boxingSender = null;
+        boxingGone = boxing.senderLeft(SCENE_GRACE_MS);
+      });
+      window.addEventListener("error", (event) => boxing.report("script", event.message + " @" + event.lineno));
+      context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => boxing.release());
+    }
     options.disableIdleTimeout = true;
     options.skipPlayersLoad = true;
+    if (penalties) penalties.cast(context, options, window.cast.framework.system);
+    if (badminton) badminton.cast(context, options, window.cast.framework.system);
     options.statusText = "RallyCade is ready";
     context.setApplicationState("RallyCade is ready");
     context.start(options);

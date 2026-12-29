@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.RallycadePickleballCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
   // Pickleball on the TV (receiver 74, Oct 27 2026; docs/design/CAST_SCENE.md
@@ -40,7 +40,7 @@
   // Night Court; a number past the list (a newer phone's court) draws the classic court. Since Dec 1 2026 each venue's
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
-    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-"];
+    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-", "venue-northern-lights-"];
   // (Receiver 129) Side by Side on a Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) draws in the weak
   // plan: one opaque canvas that draws the two half courts' photographs itself. With the photographs as layers of their
   // own the Guest Room TV's Ultra drew a 90-second Side by Side stream at 25.7 a second (19.2 at worst, the 90th-percentile
@@ -477,10 +477,25 @@
     ctx.restore();
   }
 
+  // Northern Lights (10): its aurora moves over the photograph, behind the players and the ball, and brightens after a
+  // point (RallyAurora, the same drawing as the cricket ground's).
+  const AURORA_COURT = 10;
+  // Where a "P" op's aurora draws (stage points), or null: cleared each frame, as the weather is.
+  function auroraBounds(op) {
+    return op && op.kind === "P" && op.court === AURORA_COURT ? { x: op.x, y: op.y, w: op.w, h: op.h } : null;
+  }
+  // The aurora's time (`seconds`, the TV's own clock) and the seconds since the last point, from the HUD's `pt` (the
+  // phone's clock, as `moment` is; none from a phone that has not scored: -1). Null, the photograph alone, when the
+  // phone's player asked for less motion (`rm`).
+  function auroraView(h, moment, seconds) {
+    if (h && h.rm === 1) return null;
+    return { seconds, since: h && Number.isFinite(h.pt) && moment >= h.pt ? (moment - h.pt) / 1000 : -1 };
+  }
+
   // Returns how many sprites it could not draw (pictures not loaded).
   // `tallPlate`: the tall photograph, for a "P" that names it and the "N" (its
-  // net) after it.
-  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0) {
+  // net) after it. `aurora`: auroraView's, null for none (a weak dongle, less motion).
+  function drawOps(ctx, ops, picture, plate, withPlate, tallPlate, nightWide, nightTall, ballAtlas, venueSource, weatherTime = 0, aurora = null) {
     let missing = 0;
     let clipped = false;
     const widePlate = plate;
@@ -501,6 +516,7 @@
             else { ctx.fillStyle = "rgb(26,77,153)"; ctx.fillRect(op.x, op.y, op.w, op.h); }
           }
           drawWeather(ctx, op, weatherTime);
+          if (aurora && op.court === AURORA_COURT) root.RallyAurora?.draw(ctx, op.tall ? "tall" : "wide", op.x, op.y, op.w, op.h, aurora.seconds, aurora.since);
           break;
         case "S":
           ctx.fillStyle = rgba([0, 0, 0], op.a);
@@ -693,13 +709,26 @@
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
   function plainSheet(name) {
     const text = String(name);
-    for (const finish of ["Pearl", "Prism"]) {
+    for (const finish of ["Pearl", "Prism", "Riptide", "Kestrel"]) {
       if (text.length > finish.length && text.endsWith(finish)) return text.slice(0, -finish.length);
     }
     if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
     if (text.length > 6 && text.endsWith("Sunset")) return text.slice(0, -6);
     if (text.length > 4 && text.endsWith("Foam")) return text.slice(0, -4);
     return text.length > PADDLE_SUFFIX.length && text.endsWith(PADDLE_SUFFIX) ? text.slice(0, -PADDLE_SUFFIX.length) : text;
+  }
+
+  // Resolve only approved near sheets and suffixes. A mixed outfit needs at
+  // most two transparent layers over one existing sheet, also on a weak TV.
+  function printSheet(name) {
+    const match = /^(Pickleball(?:Forehand|Backhand|Dink|Overhead|Volley|Serve|Shuffle)(?:Female)?)(Coral|KestrelKit|RiptideKit)?(Foam|Sunset|Riptide|Kestrel|UV|Prism|Pearl|Creator)?$/.exec(name);
+    if (!match) return null;
+    const [, asset, outfit, finish] = match, layers = [];
+    if (outfit) layers.push(asset + "-" + outfit.replace("Kit", "").toLowerCase() + "-kit");
+    const paddle = ["Foam", "Sunset", "Riptide", "Kestrel"].includes(finish);
+    if (paddle) layers.push(asset + "-" + finish.toLowerCase());
+    const base = asset + (outfit === "Coral" ? "Coral" : "") + (paddle ? "" : finish || "");
+    return layers.length ? { asset, base, layers } : null;
   }
 
   // The pictures a look needs (manifest.json `sheets`, each with its `look`).
@@ -709,11 +738,17 @@
   function sheetsFor(manifest, look, named) {
     const sheets = (manifest && manifest.sheets) || {};
     const want = new Set(Object.keys(sheets).filter((name) => sheets[name].look === (look === "woman" ? "woman" : "man") && !sheets[name].kit && !sheets[name].paddle));
-    const asked = Array.isArray(named) ? named.filter((name) => typeof name === "string" && sheets[name]) : [];
+    const asked = Array.isArray(named) ? named.filter((name) => {
+      if (typeof name !== "string") return false;
+      const print = printSheet(name);
+      return sheets[name] || (print && sheets[print.base]);
+    }) : [];
     for (const name of asked) want.add(name);
     for (const name of asked) {
       const plain = plainSheet(name);
-      if (sheets[name].paddle && plain !== name && !asked.includes(plain)) want.delete(plain);
+      const print = printSheet(name);
+      if (print && !sheets[name] && !asked.includes(print.asset)) want.delete(print.asset);
+      if (plain !== name && !asked.includes(plain)) want.delete(plain);
     }
     return [...want].sort();
   }
@@ -753,8 +788,8 @@
   }
 
   return {
-    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
+    STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, AURORA_COURT, auroraBounds, auroraView, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet, printSheet
   };
 });
