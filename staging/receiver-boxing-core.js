@@ -47,8 +47,10 @@
   const DARK = "rgb(5,8,15)";
   // Frames further apart than this are never blended (a pause, a frame lost).
   const MAX_BLEND_GAP = 160;
-  // How far behind the phone the TV draws, as pickleball's (receiver-pickleball-core.js DELAY says why each is so).
-  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
+  // A steady synced stream can use the newest real picture between arrivals.
+  // Leave a small interpolation margin, not a whole extra frame of glove travel.
+  // A cold, slow or jittery connection retains the normal playout window.
+  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500, fastMinimum: 30, fastFrames: 0.15 };
   // A short word is said for this long, coming in and lifting as it goes (the phone's own is a little shorter).
   const WORD_SECONDS = 0.8;
 
@@ -217,7 +219,13 @@
       get synced() { return offset !== null; },
       get frames() { return frames; },
       get counts() { return { received, late: lateCount }; },
-      setOffset(value) { if (Number.isFinite(Number(value))) offset = Number(value); },
+      setOffset(value) {
+        if (!Number.isFinite(Number(value))) return;
+        // Before the clocks meet, trips are relative to the first packet.
+        // Count only measured trips toward the shorter buffer.
+        if (offset === null && provisional !== null) timing.reset();
+        offset = Number(value);
+      },
       setDelay(value) { delay = value; },
       phoneTime,
       // `stalled`: handled after the TV's own page had stalled (its lateness is the TV's, not the trip's).
@@ -235,7 +243,7 @@
         queue.add(frame, frame.hud);
         return true;
       },
-      target(frameGap) { return timing.target(frameGap, false); },
+      target(frameGap) { return timing.target(frameGap, offset !== null); },
       settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
       forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
       at(local) {

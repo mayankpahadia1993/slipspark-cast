@@ -310,7 +310,9 @@
         const tail = sorted[Math.floor(sorted.length * 0.9)];
         if (fast && sorted.length >= 20 && frameGap > 0 && frameGap <= 52 &&
             tail <= 50 && tail >= 0 && tail - sorted[Math.floor(sorted.length * 0.1)] <= 18) {
-          return Math.max(50, tail + frameGap * 0.5 + bounds.margin);
+          // Fast play still has the same jitter and warmup checks. Preserve
+          // the half-frame reserve for games without their own timing.
+          return Math.max(bounds.fastMinimum || 50, tail + frameGap * (bounds.fastFrames || 0.5) + bounds.margin);
         }
         return Math.max(bounds.least, Math.min(bounds.most, tail + (frameGap || 33) + bounds.margin));
       },
