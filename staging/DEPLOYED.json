@@ -1,19 +1,26 @@
 {
   "environment": "staging",
-  "commit": "2d43aaa5930bf40fa9804239f9078095c9c4b6a1",
-  "subject": "Stage Basketball modes and court from #1667 over receiver 208",
-  "receiverTree": "f2cee52866544f6168e85dc7587cfca69d90ef19",
-  "revision": 209,
-  "deployedAt": "2026-12-30T15:56:06Z",
+  "commit": "4a1e0680a5bb81fe8dca7aef7e6b54425503c09c",
+  "subject": "Match the two Basketball court finishes from #1667 on staging 210",
+  "receiverTree": "0cf61857e4649694450557b504f818e9dc103946",
+  "revision": 210,
+  "deployedAt": "2026-12-30T16:53:35Z",
   "previous": {
-    "tree": "fcaf4707d8fc865716e25ce5922724226bc62740",
+    "tree": "f2cee52866544f6168e85dc7587cfca69d90ef19",
     "changed": [
       "index.html",
-      "receiver-basketball-court.js",
-      "receiver-basketball.js"
+      "receiver-basketball-court.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "fcaf4707d8fc865716e25ce5922724226bc62740",
+      "changed": [
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js"
+      ]
+    },
     {
       "tree": "524ed842ee3c186cb4b66437efa639d29bb35db7",
       "changed": [
@@ -69,51 +76,6 @@
     },
     {
       "tree": "b89a3dcae012371a86155dca5b1b3d68a9fcf19c",
-      "changed": [
-        "badminton/BadmintonCourt.webp",
-        "badminton/BadmintonNet.webp",
-        "badminton/BadmintonNetLayer.webp",
-        "badminton/BadmintonOpponentBack.webp",
-        "badminton/BadmintonOpponentClear.webp",
-        "badminton/BadmintonOpponentReact.webp",
-        "badminton/BadmintonOpponentReady.webp",
-        "badminton/BadmintonOpponentRun.webp",
-        "badminton/BadmintonOpponentShuffle.webp",
-        "badminton/BadmintonOpponentSmash.webp",
-        "badminton/BadmintonServe.webp",
-        "badminton/BadmintonShuffle.webp",
-        "badminton/BadmintonShuttle.webp",
-        "badminton/manifest.json",
-        "badminton/small/BadmintonCourt.webp",
-        "badminton/small/BadmintonNet.webp",
-        "badminton/small/BadmintonNetLayer.webp",
-        "badminton/small/BadmintonOpponentBack.webp",
-        "badminton/small/BadmintonOpponentClear.webp",
-        "badminton/small/BadmintonOpponentReact.webp",
-        "badminton/small/BadmintonOpponentReady.webp",
-        "badminton/small/BadmintonOpponentRun.webp",
-        "badminton/small/BadmintonOpponentShuffle.webp",
-        "badminton/small/BadmintonOpponentSmash.webp",
-        "badminton/small/BadmintonServe.webp",
-        "badminton/small/BadmintonShuffle.webp",
-        "badminton/small/BadmintonShuttle.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-game.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tips.js",
-        "receiver-tv-game.js",
-        "receiver.css",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
       "changed": [
         "badminton/BadmintonCourt.webp",
         "badminton/BadmintonNet.webp",

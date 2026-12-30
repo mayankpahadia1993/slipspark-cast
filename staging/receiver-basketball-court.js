@@ -62,9 +62,9 @@
     court:{
       teal:{paint:"#5f9fae",deep:"rgba(0,66,84,.5)"},
       crimson:{paint:"#b0504c",deep:"rgba(84,10,18,.42)"},
-      navy:{paint:"#5a72a8",deep:"rgba(10,24,70,.46)"},
+      navy:{paint:"#5a72b8",deep:"rgba(14,38,120,.5)"},
       walnut:{paint:"#8a7a70",deep:"rgba(24,16,12,.5)",floor:"#a98468"},
-      ash:{paint:"#58606c",deep:"rgba(14,18,26,.5)",floor:"#c9c4bd"}
+      ash:{paint:"#8b94a4",deep:"rgba(58,70,88,.62)",bleach:"rgba(228,222,210,.6)"}
     }
   };
   const named=(kind,id,fallback)=>Object.hasOwn(looks[kind],id||"")?id:fallback;
@@ -145,6 +145,8 @@
       g.save(); g.beginPath();g.rect(0,horizon+70,w,h);g.clip();
       // Stain and paint soak in: the boards, their grain and the lights in them still show.
       const soak=(draw,color)=>{g.globalCompositeOperation="multiply";draw(color);g.globalCompositeOperation="source-over";};
+      // Pale boards: multiplying only darkens, so these are washed over with the pale of the wood itself.
+      if(wood.bleach){g.fillStyle=wood.bleach;g.fillRect(0,horizon+70,w,h);}
       if(wood.floor)soak(color=>{g.fillStyle=color;g.fillRect(0,horizon+70,w,h);},wood.floor);
       box(-7.5,-1.575,7.5,11,null,paint,5);
       soak(color=>box(-2.45,-1.575,2.45,4.225,color),wood.paint);
