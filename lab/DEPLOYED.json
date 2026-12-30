@@ -1,8 +1,15 @@
 {
   "environment": "lab",
-  "commit": "077a0c98a8be165105ec6b4044e038e64d29d529",
-  "subject": "Add a lab receiver for trying TV changes on our own Chromecasts",
-  "receiverTree": "95702e200b42406272dae574311e599a994d1a2c",
+  "commit": "bc2c9fa8a1ac237144cd50a48ae16552faf2e076",
+  "subject": "Draw with WebGL 1, which a Chromecast Ultra has, with smaller copies of large pictures",
+  "receiverTree": "278fa681f3c111ee56a922bd38e2ea52ba024924",
   "revision": 202,
-  "deployedAt": "2026-12-30T04:18:08Z"
+  "deployedAt": "2026-12-30T04:32:18Z",
+  "previous": {
+    "tree": "95702e200b42406272dae574311e599a994d1a2c",
+    "changed": [
+      "receiver-gl.js",
+      "receiver-probe.js"
+    ]
+  }
 }

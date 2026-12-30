@@ -1,7 +1,8 @@
 /*
  * The receiver's 2D canvas calls, drawn by the TV's graphics chip. `create(canvas)` gives an object with the part of
  * CanvasRenderingContext2D the games draw with (pictures, fills, strokes, gradients, glows, words, clips), so a game
- * draws the same way whichever it is handed. Null where WebGL 2 isn't there: the caller keeps the 2D canvas.
+ * draws the same way whichever it is handed. WebGL 1, as a Chromecast Ultra has no WebGL 2 (its Vivante GC2000, measured
+ * Dec 29 2026). Null where the chip can't: the caller keeps the 2D canvas.
  *
  * Why: on a Chromecast Ultra a 2D canvas costs the page's thread about 6 ms a frame to hand its calls over and 3.5 ms to
  * lay them out again (docs/design/CAST_SCENE.md, "Where the Ultra's frame goes"), by the command. Here a frame is one
@@ -20,16 +21,16 @@
   // How its edge is: none, a circle (its place in one of radius 1), a line (how far across, and half its width), or a
   // hoop (a circle's outline).
   const WHOLE = 0, OVAL = 1, LINE = 2, HOOP = 3;
-  const VERTEX = `#version 300 es
-in vec4 place; in vec2 edge; in vec4 tint; in vec4 how; uniform vec2 size; out vec2 v; out vec2 e; out vec4 k; flat out vec4 h;
+  // `how` is the same at a piece's four corners, so it needs no `flat`.
+  const VERTEX = `attribute vec4 place; attribute vec2 edge; attribute vec4 tint; attribute vec4 how; uniform vec2 size; varying vec2 v; varying vec2 e; varying vec4 k; varying vec4 h;
 void main(){ v=place.zw; e=edge; k=tint; h=how; gl_Position=vec4(place.xy*size+vec2(-1.,1.),0.,1.); }`;
-  const FRAGMENT = `#version 300 es
-precision highp float; in vec2 v; in vec2 e; in vec4 k; flat in vec4 h; uniform sampler2D art; uniform sampler2D ramp; out vec4 o;
+  const FRAGMENT = `#extension GL_OES_standard_derivatives : enable
+precision highp float; varying vec2 v; varying vec2 e; varying vec4 k; varying vec4 h; uniform sampler2D art; uniform sampler2D ramp;
 float under(float z){ return 1./(1.+exp(-1.702*z)); }
 void main(){
   vec4 p=vec4(1.); float c=1.;
-  if(h.x<.5) p=texture(art,v,-.6);
-  else if(h.x>1.5){ float n=h.w/255., t=h.x<2.5 ? (length(v)-n)/max(1e-3,1.-n) : v.x; p=texture(ramp,vec2(clamp(t,0.,1.)*(255./256.)+.5/256.,(h.z+.5)/128.)); }
+  if(h.x<.5) p=texture2D(art,v,-.6);
+  else if(h.x>1.5){ float n=h.w/255., t=h.x<2.5 ? (length(v)-n)/max(1e-3,1.-n) : v.x; p=texture2D(ramp,vec2(clamp(t,0.,1.)*(255./256.)+.5/256.,(h.z+.5)/128.)); }
   if(h.y>.5){
     float soft=h.x>.5&&h.x<1.5 ? h.w*.125 : 0., half_=e.y, x=abs(e.x);
     if(h.y<1.5||h.y>2.5){ float l=length(e); float g=max(1e-5,length(vec2(dFdx(l),dFdy(l)))); half_=1./g; x=l/g; if(h.y>2.5){ x=abs(half_-x); half_=h.z*.125; } }
@@ -37,13 +38,13 @@ void main(){
     else { c=under((half_-x)/soft)+under((half_+x)/soft)-1.;
       if(h.y<1.5) c*=(1.-exp(-half_*half_/(2.*soft*soft)))/max(1e-3,2.*under(half_/soft)-1.); }
   }
-  o=p*k*c;
+  gl_FragColor=p*k*c;
 }`;
 
   function create(canvas, options) {
-    const gl = canvas.getContext("webgl2", Object.assign({ alpha: false, antialias: false, depth: false, stencil: true,
+    const gl = canvas.getContext("webgl", Object.assign({ alpha: false, antialias: false, depth: false, stencil: true,
       preserveDrawingBuffer: false, powerPreference: "high-performance" }, options && options.context));
-    if (!gl) return null;
+    if (!gl || !gl.getExtension("OES_standard_derivatives")) return null;
     const missed = Object.create(null);
     const miss = (name) => { missed[name] = (missed[name] || 0) + 1; };
     const build = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
@@ -79,6 +80,21 @@ void main(){
     // says so: it is sent again each time it is drawn (`stats.again`), unless its owner marks it with `glRev`, a number
     // it raises when it draws on it.
 
+    //
+    // Players are drawn at a tenth to a third of their picture's size. Read straight from the whole picture that is slow
+    // (each pixel from far apart in it: 7.5 frames a second on an Ultra against 30) and jagged, so such a picture is kept
+    // with smaller copies of itself. WebGL 1 makes those only for sides that are powers of two: it is kept at the next one
+    // down, still larger than it is drawn. One drawn larger than that (`FINE` of its own size) is kept whole, without.
+
+    const FINE = 0.6, twos = (n) => (n & (n - 1)) === 0, down = (n) => 1 << 31 - Math.clz32(n), whole2 = new WeakSet();
+    let shrink = null;
+    // The picture at a size the chip makes smaller copies of.
+    function atPower(source, w, h) {
+      if (!shrink) { const c = document.createElement("canvas"); shrink = c.getContext("2d"); }
+      const c = shrink.canvas; c.width = down(w); c.height = down(h);
+      shrink.imageSmoothingQuality = "high"; shrink.drawImage(source, 0, 0, c.width, c.height);
+      return c;
+    }
     const textures = new Map();
     let bound = null, held = 0, frameNumber = 0;
     const mostHeld = (options && options.bytes) || 160 << 20;
@@ -90,21 +106,22 @@ void main(){
       gl.deleteTexture(entry.texture); held -= entry.bytes; textures.delete(source);
       if (bound === entry.texture) bound = null;
     }
-    function textureOf(source) {
+    function textureOf(source, drawn) {
       let entry = textures.get(source);
       const w = source.naturalWidth || source.videoWidth || source.width, h = source.naturalHeight || source.videoHeight || source.height;
       const fresh = entry ? entry.changes : changes(source);
+      if (drawn > FINE && !whole2.has(source)) { whole2.add(source); if (entry && entry.shrunk) { flush(); letGo(source); entry = null; } }
       if (entry && !fresh && entry.rev === source.glRev && entry.w === w && entry.h === h) { entry.used = frameNumber; return entry; }
       flush();
       if (!w || !h) return null;
       if (entry && (entry.w !== w || entry.h !== h || entry.changes !== changes(source))) { letGo(source); entry = null; }
-      const first = !entry, small = !fresh && w > 32 && h > 32;
-      if (first) entry = { texture: gl.createTexture(), w, h, rev: source.glRev, changes: fresh, bytes: w * h * 4 * (small ? 4 / 3 : 1), used: frameNumber };
+      const first = !entry, even = twos(w) && twos(h), small = !fresh && w > 32 && h > 32 && (even || !whole2.has(source)), shrunk = small && !even;
+      if (first) entry = { texture: gl.createTexture(), w, h, rev: source.glRev, changes: fresh, shrunk, bytes: (shrunk ? down(w) * down(h) : w * h) * 4 * (small ? 4 / 3 : 1), used: frameNumber };
       gl.bindTexture(gl.TEXTURE_2D, entry.texture); bound = entry.texture;
-      if (first) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      // Players are drawn at a tenth to a third of their picture's size: smaller copies keep their edges smooth where the
-      // 2D canvas leaves them jagged. The shader leans to the sharper copy (-.6), or the crowd and shirts look soft.
+      const sent = shrunk ? atPower(source, w, h) : source;
+      if (first) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sent);
+      else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sent);
+      // The shader leans to the sharper copy (-.6), or the crowd and shirts look soft.
       if (small) gl.generateMipmap(gl.TEXTURE_2D);
       if (first) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, small ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -161,7 +178,7 @@ void main(){
     let at = 0, blend = "source-over", drawnW = 0, drawnH = 0, due = false;
     function flush() {
       if (!at) return;
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, at);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, at === data.length ? data : data.subarray(0, at));
       gl.drawElements(gl.TRIANGLES, at / WORDS * 1.5, gl.UNSIGNED_SHORT, 0);
       stats.draws += 1; stats.pieces += at / WORDS / 4; at = 0;
     }
@@ -589,10 +606,11 @@ void main(){
         context.arc(cx, cy, radius, from, to, cross > 0);
       },
       drawImage(source, a, b, c, d, e, f, g, h) {
-        const entry = textureOf(source);
-        if (!entry) return;
-        let sx = 0, sy = 0, sw = entry.w, sh = entry.h, x = a, y = b, w = c === undefined ? sw : c, tall = d === undefined ? sh : d;
+        let sx = 0, sy = 0, sw = source.naturalWidth || source.videoWidth || source.width, sh = source.naturalHeight || source.videoHeight || source.height;
+        let x = a, y = b, w = c === undefined ? sw : c, tall = d === undefined ? sh : d;
         if (h !== undefined) { sx = a; sy = b; sw = c; sh = d; x = e; y = f; w = g; tall = h; }
+        const t = state.m, entry = textureOf(source, sw && sh ? Math.max(Math.hypot(t[0], t[1]) * Math.abs(w / sw), Math.hypot(t[2], t[3]) * Math.abs(tall / sh)) : 0);
+        if (!entry) return;
         if (context.filter !== "none") miss("a filter");
         ready(entry.texture);
         if (context.shadowBlur > 0) miss("a glow round a picture");

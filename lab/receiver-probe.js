@@ -2,12 +2,14 @@
  * What this TV's screen and graphics chip can do, measured on the TV itself. Never loaded in a game: only a bench that
  * says hello with `x.probe` (a list of runs) loads it, with the stadium off, and it sends one `probe` message a run.
  *
- * A run is { kind, w, h, sprites, size, burn, secs, aa }:
+ * A run is { kind, w, h, sprites, size, burn, secs, aa, tex, mip, dye, v2 }:
  *   kind "idle"    animation frames of an empty page: the screen's own refresh
  *        "2d"      sprites on a 2D canvas, as the stadium is drawn today
  *        "gl"      the same sprites through WebGL on the page's thread, dyed in the shader
  *        "worker"  the same WebGL on an OffscreenCanvas in a worker
  *        "upload"  fetches, decodes and uploads one picture (`url`) in a worker
+ *   tex   the sprite picture's side (1024), mip 1 to sample it from smaller copies, dye 0 to leave the kit colour out,
+ *         v2 1 for WebGL 2
  *   burn  milliseconds of every 33 the page's thread is kept busy, as messages and layout keep it in play
  */
 (function (root) {
@@ -15,7 +17,7 @@
 
   // Runs on the page or in the worker: everything it needs is inside it.
   function painter(canvas, run) {
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: run.aa === 1, depth: false, stencil: false,
+    const gl = canvas.getContext(run.v2 ? "webgl2" : "webgl", { alpha: false, antialias: run.aa === 1, depth: false, stencil: false,
       preserveDrawingBuffer: false, powerPreference: "high-performance" });
     if (!gl) return null;
     const shader = (type, source) => {
@@ -29,21 +31,23 @@
       "attribute vec4 a; attribute vec3 t; varying vec2 v; varying vec3 k; void main(){ v=a.zw; k=t; gl_Position=vec4(a.xy,0.,1.); }"));
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
       "precision mediump float; varying vec2 v; varying vec3 k; uniform sampler2D art; uniform sampler2D mask;" +
-      "void main(){ vec4 c=texture2D(art,v); float m=texture2D(mask,v).r; gl_FragColor=vec4(mix(c.rgb,c.rgb*k,m),c.a); }"));
+      (run.dye === 0 ? "void main(){ gl_FragColor=texture2D(art,v); }"
+        : "void main(){ vec4 c=texture2D(art,v); float m=texture2D(mask,v).r; gl_FragColor=vec4(mix(c.rgb,c.rgb*k,m),c.a); }")));
     gl.linkProgram(program); gl.useProgram(program);
     const texture = (unit, paint) => {
-      const side = 1024;
+      const side = run.tex || 1024;
       const pixels = new Uint8Array(side * side * 4);
       for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) paint(pixels, (y * side + x) * 4, x, y);
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      if (run.mip) gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, run.mip ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
         [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
     };
     // A soft disc, premultiplied: every sprite blends at its edge, as cut-out players do.
     texture(0, (p, i, x, y) => {
-      const d = Math.hypot(x - 512, y - 512) / 512, a = d < 0.9 ? 255 : Math.max(0, 255 * (1 - d) * 10);
+      const half = (run.tex || 1024) / 2, d = Math.hypot(x - half, y - half) / half, a = d < 0.9 ? 255 : Math.max(0, 255 * (1 - d) * 10);
       p[i] = (120 + (x & 127)) * a / 255; p[i + 1] = (90 + (y & 127)) * a / 255; p[i + 2] = 110 * a / 255; p[i + 3] = a;
     });
     texture(1, (p, i, x, y) => { p[i] = ((x >> 5) ^ (y >> 5)) & 1 ? 255 : 0; p[i + 3] = 255; });
@@ -183,7 +187,7 @@
     if (running || !Array.isArray(runs)) return;
     running = true;
     send({ t: "probe", n: -1, screen: [screen.width, screen.height, devicePixelRatio], cores: navigator.hardwareConcurrency,
-      memory: navigator.deviceMemory || null, inner: [innerWidth, innerHeight] });
+      memory: navigator.deviceMemory || null, inner: [innerWidth, innerHeight], gl2: Boolean(document.createElement("canvas").getContext("webgl2")) });
     for (let n = 0; n < Math.min(runs.length, 24); n += 1) {
       const run = Object.assign({ kind: "idle", w: 1280, h: 720, sprites: 60, size: 150, burn: 0, secs: 3, aa: 0 }, runs[n]);
       run.secs = Math.min(10, run.secs);
