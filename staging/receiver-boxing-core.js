@@ -50,7 +50,10 @@
   // A steady synced stream can use the newest real picture between arrivals.
   // Leave a small interpolation margin, not a whole extra frame of glove travel.
   // A cold, slow or jittery connection retains the normal playout delay.
-  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500, fastMinimum: 30, fastFrames: 0.15 };
+  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500, fastMinimum: 30, fastFrames: 0.15,
+    // The owner's own TV (Dec 29 2026, "still not realtime"): arrivals 15 to 50 ms after they are sent held a whole frame
+    // back. 0.3 of one is about 23 ms nearer the fist, and no less even than an even connection already was.
+    uneven: { tail: 80, spread: 60, frames: 0.3 } };
   // A short word is said for this long, coming in and lifting as it goes (the phone's own is a little shorter).
   const WORD_SECONDS = 0.8;
 

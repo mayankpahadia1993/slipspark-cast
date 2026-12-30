@@ -1,24 +1,36 @@
 {
   "environment": "staging",
-  "commit": "4a1e0680a5bb81fe8dca7aef7e6b54425503c09c",
-  "subject": "Match the two Basketball court finishes from #1667 on staging 210",
-  "receiverTree": "0cf61857e4649694450557b504f818e9dc103946",
-  "revision": 210,
-  "deployedAt": "2026-12-30T16:53:35Z",
+  "commit": "db27193564f21328aff5a85b03fa4a2f7e957910",
+  "subject": "Stage the Boxing timing changes from #1666 over receiver 210",
+  "receiverTree": "4eb7b7ea42c038385965540d752bbd955dcc4245",
+  "revision": 211,
+  "deployedAt": "2026-12-30T17:00:27Z",
   "previous": {
-    "tree": "f2cee52866544f6168e85dc7587cfca69d90ef19",
+    "tree": "0cf61857e4649694450557b504f818e9dc103946",
     "changed": [
       "index.html",
-      "receiver-basketball-court.js"
+      "receiver-boxing-core.js",
+      "receiver-tv-game.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "f2cee52866544f6168e85dc7587cfca69d90ef19",
+      "changed": [
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-boxing-core.js",
+        "receiver-tv-game.js"
+      ]
+    },
     {
       "tree": "fcaf4707d8fc865716e25ce5922724226bc62740",
       "changed": [
         "index.html",
         "receiver-basketball-court.js",
-        "receiver-basketball.js"
+        "receiver-basketball.js",
+        "receiver-boxing-core.js",
+        "receiver-tv-game.js"
       ]
     },
     {
@@ -27,6 +39,7 @@
         "index.html",
         "receiver-basketball-court.js",
         "receiver-basketball.js",
+        "receiver-boxing-core.js",
         "receiver-boxing.js",
         "receiver-core.js",
         "receiver-pickleball.js",
@@ -67,55 +80,11 @@
         "index.html",
         "receiver-basketball-court.js",
         "receiver-basketball.js",
+        "receiver-boxing-core.js",
         "receiver-boxing.js",
         "receiver-core.js",
         "receiver-pickleball.js",
         "receiver-tv-game.js",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "b89a3dcae012371a86155dca5b1b3d68a9fcf19c",
-      "changed": [
-        "badminton/BadmintonCourt.webp",
-        "badminton/BadmintonNet.webp",
-        "badminton/BadmintonNetLayer.webp",
-        "badminton/BadmintonOpponentBack.webp",
-        "badminton/BadmintonOpponentClear.webp",
-        "badminton/BadmintonOpponentReact.webp",
-        "badminton/BadmintonOpponentReady.webp",
-        "badminton/BadmintonOpponentRun.webp",
-        "badminton/BadmintonOpponentShuffle.webp",
-        "badminton/BadmintonOpponentSmash.webp",
-        "badminton/BadmintonServe.webp",
-        "badminton/BadmintonShuffle.webp",
-        "badminton/BadmintonShuttle.webp",
-        "badminton/manifest.json",
-        "badminton/small/BadmintonCourt.webp",
-        "badminton/small/BadmintonNet.webp",
-        "badminton/small/BadmintonNetLayer.webp",
-        "badminton/small/BadmintonOpponentBack.webp",
-        "badminton/small/BadmintonOpponentClear.webp",
-        "badminton/small/BadmintonOpponentReact.webp",
-        "badminton/small/BadmintonOpponentReady.webp",
-        "badminton/small/BadmintonOpponentRun.webp",
-        "badminton/small/BadmintonOpponentShuffle.webp",
-        "badminton/small/BadmintonOpponentSmash.webp",
-        "badminton/small/BadmintonServe.webp",
-        "badminton/small/BadmintonShuffle.webp",
-        "badminton/small/BadmintonShuttle.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-game.js",
-        "receiver-penalties.js",
-        "receiver-pickleball.js",
-        "receiver-scene.js",
-        "receiver-tips.js",
-        "receiver-tv-game.js",
-        "receiver.css",
         "receiver.js"
       ]
     }

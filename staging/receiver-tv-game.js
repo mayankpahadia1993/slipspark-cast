@@ -308,11 +308,14 @@
         // The display clock normally queries twice per packet. Sort once.
         if (!sorted) sorted = samples.slice().sort((a, b) => a - b);
         const tail = sorted[Math.floor(sorted.length * 0.9)];
-        if (fast && sorted.length >= 20 && frameGap > 0 && frameGap <= 52 &&
-            tail <= 50 && tail >= 0 && tail - sorted[Math.floor(sorted.length * 0.1)] <= 18) {
+        if (fast && sorted.length >= 20 && frameGap > 0 && frameGap <= 52 && tail >= 0) {
+          const spread = tail - sorted[Math.floor(sorted.length * 0.1)], uneven = bounds.uneven;
           // Fast play still has the same jitter and warmup checks. Preserve
           // the half-frame reserve for games without their own timing.
-          return Math.max(bounds.fastMinimum || 50, tail + frameGap * (bounds.fastFrames || 0.5) + bounds.margin);
+          if (tail <= 50 && spread <= 18) return Math.max(bounds.fastMinimum || 50, tail + frameGap * (bounds.fastFrames || 0.5) + bounds.margin);
+          // A game that would sooner be close behind than perfectly even (Boxing) says how uneven the arrivals may be
+          // and how much of a frame to keep then. A frame later than that is waited for with the newest one on screen.
+          if (uneven && tail <= uneven.tail && spread <= uneven.spread) return Math.max(bounds.fastMinimum || 50, tail + frameGap * uneven.frames + bounds.margin);
         }
         return Math.max(bounds.least, Math.min(bounds.most, tail + (frameGap || 33) + bounds.margin));
       },
