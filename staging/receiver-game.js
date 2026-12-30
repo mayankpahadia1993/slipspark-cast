@@ -315,11 +315,15 @@
         window.RallycadeLoading.wait(name, waiting);
       }
     }
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (!options.manualClock && window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still(name);
+    }
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
       const since = t - s.at;
-      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); still(); }
       const { steady, settled, expired } = tvGame.opening(s, t, drawn, drew, stats.stale);
       if (!s.told && (steady || settled || expired)) {
         s.told = true;

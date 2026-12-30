@@ -1303,6 +1303,12 @@
       loadingTitle = title;
       loadingDetail = detail;
       if (window.RallycadeLoading) window.RallycadeLoading(title, detail);
+      // Back over a stadium already rehearsing or being timed (a pause ended).
+      if (title && (!opening || (trial && (trial.passes || trial.step)))) stillTips();
+    }
+    // The tip under the ring stops changing before anything is timed.
+    function stillTips() {
+      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("cricket");
     }
     // #377. A steady guard says nothing about the first field change. Use
     // the recorded delivery on the real canvas under the opaque cover. No
@@ -1371,6 +1377,7 @@
       const style = cue ? cue[9] : wear && wear[2];
       const n = trial.end;
       const index = trial.step;
+      if (!trial.passes && !index) stillTips();
       // A yorker forces a dig-out even when the player drove straight.
       const shot = trial.passes ? "digOut" : "straightDrive";
       const batter = (name, tick, matrix) => ["A", 1000, name, tick, matrix, 0, look, gear, 0, style];
@@ -1456,6 +1463,7 @@
       dropWarmCanvas();
       opening = false;
       // Never count the frames spent preparing as proof of steady play.
+      stillTips();
       steadyWatch.start(local);
       return false;
     }

@@ -49,11 +49,25 @@
   window.RallycadeHold = renderHold;
 
   // Games supply the words and decide when to dismiss. No assets, game
-  // state, timers or progress estimates belong to the cover itself.
+  // state or progress estimates belong to the cover itself. Its one timer
+  // changes the tip (receiver-tips.js) while the TV only loads.
   // A late go or disconnect from the previous sport must not dismiss the new one.
   let loadingOwner = null;
+  const GETTING_READY = "Getting the TV ready";
+  let tipOwner = null, tipClock = 0, tipFrom = 0, tipTimer = null;
+  function showTip() {
+    const tips = window.RallycadeTips, elapsed = performance.now() - tipFrom;
+    // Every TV that runs this page leaves the game's sound on the phone, the offline TV apps too.
+    const tip = tips && tips.pick(tipOwner, true, tipClock, elapsed);
+    text("loading-tip-label", tip ? tips.LABELS[tip.kind] : "");
+    text("loading-tip-text", tip ? tip.text : "");
+    if (tip) tipTimer = setTimeout(showTip, tips.SECONDS * 1000 - elapsed % (tips.SECONDS * 1000));
+  }
+  // A dismissed cover keeps its last line: the frame that reveals play has nothing to repaint for it.
+  function stopTips() { clearTimeout(tipTimer); tipTimer = null; }
   window.RallycadeLoading = (title, detail, owner = "cricket") => {
     if (!title && loadingOwner !== owner) return;
+    const began = !!title && title === GETTING_READY && tipOwner !== owner;
     loadingOwner = title ? owner : null;
     const cover = element("rally-loading");
     if (!cover) return;
@@ -68,10 +82,25 @@
       // The Cast opener can retain its layout just outside the viewport.
       cover.setAttribute("aria-hidden", title ? "false" : "true");
     }
+    if (title !== GETTING_READY) {
+      stopTips();
+      tipOwner = null;
+      if (title) { text("loading-tip-label", ""); text("loading-tip-text", ""); }
+    } else if (began) {
+      stopTips();
+      tipOwner = owner;
+      tipClock = Date.now();
+      tipFrom = performance.now();
+      showTip();
+    }
   };
 
+  // The game has its pictures and starts to rehearse or time its drawing. The line on the screen stays, and nothing
+  // under the cover repaints from here on: a tip never costs the first ball a frame.
+  window.RallycadeLoading.still = (owner) => { if (tipOwner === owner) stopTips(); };
+
   window.RallycadeLoading.wait = (owner, waiting) => {
-    window.RallycadeLoading(waiting ? "Getting the TV ready" : "", "Allow up to a minute. Play starts automatically.", owner);
+    window.RallycadeLoading(waiting ? GETTING_READY : "", "Allow up to a minute. Play starts automatically.", owner);
   };
 
   // Build 153: a chase's target is a surprise until the crease, and even

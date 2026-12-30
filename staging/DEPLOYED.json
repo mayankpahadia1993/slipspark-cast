@@ -1,19 +1,41 @@
 {
   "environment": "staging",
-  "commit": "acab5ed9c9ac6019913d54268608eac2e1bf4fa7",
-  "subject": "Stage receiver 205 for the registered Basketball shots and shared screens",
-  "receiverTree": "b89a3dcae012371a86155dca5b1b3d68a9fcf19c",
-  "revision": 205,
-  "deployedAt": "2026-12-30T07:58:08Z",
+  "commit": "3a8f0f5721144354da4a2c472cc3901939057999",
+  "subject": "Stage TV loading tips from #1649 on receiver 205 at revision 206",
+  "receiverTree": "ab419d94ebfff3136b0dd60bbdb5a83717269415",
+  "revision": 206,
+  "deployedAt": "2026-12-30T10:02:05Z",
   "previous": {
-    "tree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
+    "tree": "b89a3dcae012371a86155dca5b1b3d68a9fcf19c",
     "changed": [
       "index.html",
-      "receiver-basketball-court.js",
-      "receiver-basketball.js"
+      "receiver-boxing.js",
+      "receiver-game.js",
+      "receiver-penalties.js",
+      "receiver-pickleball.js",
+      "receiver-scene.js",
+      "receiver-tips.js",
+      "receiver.css",
+      "receiver.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
+      "changed": [
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js",
+        "receiver-boxing.js",
+        "receiver-game.js",
+        "receiver-penalties.js",
+        "receiver-pickleball.js",
+        "receiver-scene.js",
+        "receiver-tips.js",
+        "receiver.css",
+        "receiver.js"
+      ]
+    },
     {
       "tree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
       "changed": [
@@ -21,9 +43,14 @@
         "receiver-basketball-court.js",
         "receiver-basketball.js",
         "receiver-boxing.js",
+        "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver-tips.js",
+        "receiver.css",
+        "receiver.js"
       ]
     },
     {
@@ -33,9 +60,14 @@
         "receiver-basketball-court.js",
         "receiver-basketball.js",
         "receiver-boxing.js",
+        "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
-        "receiver-scene.js"
+        "receiver-scene.js",
+        "receiver-tips.js",
+        "receiver.css",
+        "receiver.js"
       ]
     },
     {
@@ -49,55 +81,13 @@
         "receiver-basketball.js",
         "receiver-boxing-core.js",
         "receiver-boxing.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js"
-      ]
-    },
-    {
-      "tree": "66b988e23f6157cad310da0ce362ee60a99d44b1",
-      "changed": [
-        "basketball/arena.webp",
-        "batting-v2/moment-WalkOutBackA-print.webp",
-        "batting-v2/moment-WalkOutBackB-print.webp",
-        "batting-v2/moment-celebrate-aeroplane-off-print.webp",
-        "batting-v2/moment-celebrate-aeroplane-on-print.webp",
-        "batting-v2/moment-celebrate-air-guitar-off-print.webp",
-        "batting-v2/moment-celebrate-air-guitar-on-print.webp",
-        "batting-v2/moment-celebrate-batRaise-print.webp",
-        "batting-v2/moment-celebrate-bhangra-off-print.webp",
-        "batting-v2/moment-celebrate-bhangra-on-print.webp",
-        "batting-v2/moment-celebrate-bow-off-print.webp",
-        "batting-v2/moment-celebrate-bow-on-print.webp",
-        "batting-v2/moment-celebrate-crest-kiss-off-print.webp",
-        "batting-v2/moment-celebrate-crest-kiss-on-print.webp",
-        "batting-v2/moment-celebrate-fistPump-print.webp",
-        "batting-v2/moment-celebrate-hear-them-off-print.webp",
-        "batting-v2/moment-celebrate-hear-them-on-print.webp",
-        "batting-v2/moment-celebrate-helmetOff-print.webp",
-        "batting-v2/moment-celebrate-key-print.webp",
-        "batting-v2/moment-celebrate-knee-slide-off-print.webp",
-        "batting-v2/moment-celebrate-knee-slide-on-print.webp",
-        "batting-v2/moment-celebrate-mic-drop-off-print.webp",
-        "batting-v2/moment-celebrate-mic-drop-on-print.webp",
-        "batting-v2/moment-celebrate-propeller-off-print.webp",
-        "batting-v2/moment-celebrate-propeller-on-print.webp",
-        "batting-v2/moment-celebrate-supernova-off-print.webp",
-        "batting-v2/moment-celebrate-supernova-on-print.webp",
-        "batting-v2/moment-celebrate-sweet-spot-off-print.webp",
-        "batting-v2/moment-celebrate-sweet-spot-on-print.webp",
-        "boxing/BoxingBag-0.webp",
-        "boxing/manifest.json",
-        "boxing/small/BoxingBag-0.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
+        "receiver-game.js",
+        "receiver-penalties.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
         "receiver-scene.js",
+        "receiver-tips.js",
+        "receiver.css",
         "receiver.js"
       ]
     }

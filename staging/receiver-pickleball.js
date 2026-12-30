@@ -718,6 +718,10 @@
       return first ? first.o.map(core.decodeOp).filter(Boolean) : null;
     }
     // One animation frame of the start at `t`; true once the match's own frames draw.
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("pickleball");
+    }
     function stepStart(t) {
       const s = starting;
       if (!s) return true;
@@ -754,6 +758,7 @@
         playout.forgetLateness();
         s.phase = "steady"; s.shown = since; s.last = null; s.steady = 0; shownAt = t;
         resetStats(t);
+        still();
         return true;
       }
       // Steady: the frames just drawn followed each other closely.

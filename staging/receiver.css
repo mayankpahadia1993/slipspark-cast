@@ -213,6 +213,14 @@ body[data-scene="on"] .rally-loading[aria-hidden="true"][hidden], .rally-loading
 }
 #loading-title { font-size: 5.6vmin; line-height: 1.2; font-weight: 900; }
 #loading-detail { margin-top: 1.5vmin; font-size: 3.25vmin; font-weight: 600; color: rgba(252,245,222,.8); }
+/* The tip has a small layer of its own at the foot of the cover. A new line repaints this strip and nothing else, and
+   never moves the words above it. */
+.loading-tip {
+  position: absolute; left: 12vmin; right: 12vmin; bottom: 3.5vmin; height: 15vmin; overflow: hidden;
+  contain: strict; transform: translateZ(0);
+}
+.loading-tip b { display: block; height: 3.4vmin; color: #ffc252; font-size: 2.5vmin; line-height: 3.4vmin; font-weight: 900; letter-spacing: .16em; padding-left: .16em; }
+.loading-tip span { display: block; margin-top: .9vmin; font-size: 4vmin; line-height: 1.28; font-weight: 800; }
 @keyframes rally-loading { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .loading-ring { animation: none; } }
 

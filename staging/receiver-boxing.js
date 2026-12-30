@@ -849,11 +849,15 @@
     // Keep the opening under the cover until the TV is drawing current pictures.
     // The first packet alone cannot establish its own age. Wait for a clock sync.
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000;
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("boxing");
+    }
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
       const since = t - s.at;
-      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); still(); }
       const age = playout.synced && stats.stale >= 0 ? stats.stale + (now() - t) : Infinity;
       const { steady, settled, expired } = tvGame.opening(s, t, drawn, drew, age);
       if (expired && !drawn && lastKey) { drawn = true; applyView(); }

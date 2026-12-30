@@ -459,12 +459,16 @@
     // (or after `steadyCap`). A phone that waits for `go` begins its match then; none waits more than 4 s.
     const START = { cap: 3500, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
     let matchAt = null, shownAt = null, starting = null, statsEvery = 2000, clockOffset = null;
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("penalties");
+    }
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
       const since = t - s.at;
       if (drawn) {
-        if (s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+        if (s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); still(); }
         if (drew) { if (s.last !== null) s.steady = t - s.last <= START.steadyGap ? s.steady + 1 : 0; s.last = t; }
       }
       const steady = s.steady >= START.steadyFrames;
