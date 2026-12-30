@@ -13,7 +13,9 @@
   function netMesh(f,angle=angles[f.spot]){
     const [age,x,z]=f.cord || [-1], made=x!==undefined;
     const rows=[.231,.206,.171,.139,.112,.108,.122];
-    const [bx,by,bz]=f.ball || [0,0,0];
+    // The sphere the net follows: whichever ball is in it, never more than .15 off the middle. Others pass this height too:
+    // the next one on its way up, and a miss just outside the ring.
+    const [bx,by,bz]=[f.loose,f.ball].find(b=>b && b[1]>2.4 && Math.hypot(b[0],b[2])<.2) || [0,0,0];
     return rows.map((radius,j)=>{
       const u=j/(rows.length-1), t=Math.max(0,age-.078*u);
       const tug=made?Math.sin(t*16)*Math.exp(-5.6*t)*u:0;
@@ -72,17 +74,18 @@
   const named=(kind,id,fallback)=>own(looks[kind],id||"")?id:fallback;
 
   // Lit, pebbled leather. Project the grooves onto the sphere before rotating it for backspin.
-  function leather(canvas, phase, look=looks.ball.classic) {
-    const n = canvas.width, ctx = canvas.getContext("2d"), data = ctx.createImageData(n,n);
+  // Rows `from` to `to` of it, so that a big one can be painted a little at a time.
+  function leather(canvas, phase, look=looks.ball.classic, from=0, to=canvas.width) {
+    const n = canvas.width, ctx = canvas.getContext("2d"), data = ctx.createImageData(n,to-from);
     const C = Math.cos(phase), S = Math.sin(phase);
     const {skin,panel,seam:groovy,wide=1,grain:rough=1,gloss=1,lit}=look, edge=.02*wide;
-    for (let j=0; j<n; j++) for (let i=0; i<n; i++) {
+    for (let j=from; j<to; j++) for (let i=0; i<n; i++) {
       const x=(i+.5)*2/n-1, y=(j+.5)*2/n-1, z2=1-x*x-y*y;
       if (z2<0) continue;
       const z=Math.sqrt(z2), a=.92*x+.392*y, b=(.92*y-.392*x)*C+z*S, c=z*C-(.92*y-.392*x)*S;
       const u=.87*a+.493*c, v=.87*c-.493*a, bend=.68-.4*b*b;
       const groove=Math.min(Math.abs(u),Math.abs(b),Math.abs(Math.abs(u)-bend)*.88);
-      const r=(j*n+i)*4, grain=Math.sin(196*u+Math.cos(90*v))*Math.cos(215*b+Math.sin(95*u));
+      const r=((j-from)*n+i)*4, grain=Math.sin(196*u+Math.cos(90*v))*Math.cos(215*b+Math.sin(95*u));
       const light=Math.max(0,.7*z-.56*y-.42*x), glint=light**19;
       const k=.45+.65*light+rough*(.078*grain+.024*Math.sin(83*x+307*y+117*v));
       const seam=groove<edge, rim=30*(1-z)**5, gleam=gloss*glint*54+rim+(!seam && groove<edge+.006?21:0);
@@ -92,7 +95,7 @@
       for(let l=0;l<3;l++) data.data[r+l]=color[l]*shade+gleam;
       data.data[r+3]=Math.min(255,z2*n*90);
     }
-    ctx.putImageData(data,0,0);
+    ctx.putImageData(data,0,from);
     return canvas;
   }
   // Seven-segment figures, each bar a pair of corners in a cell one wide and two high.
@@ -113,10 +116,32 @@
     // What is drawn on: the screen, or the picture kept of what stands still (`hall`).
     let g=screen, kept=null, keptOf="", keptAt=0, last="", lastAt=0;
     const surface=makeCanvas || ((n)=>{ const t=document.createElement("canvas"); t.width=t.height=n; return t; });
-    function texture(look,step) {
+    // A ball's picture at one of the 24 steps of its spin, painted up to row `to` or whole.
+    function texture(look,step,to=Infinity) {
       const key=look+step;
-      if(!textures.has(key)) textures.set(key,leather(surface(step===0?420:112),step*tau/24,looks.ball[look]));
-      return textures.get(key);
+      if(!textures.has(key))textures.set(key,{canvas:surface(step===0?420:112),row:0});
+      const one=textures.get(key), n=one.canvas.width, end=Math.min(n,to);
+      if(one.row<end){leather(one.canvas,step*tau/24,looks.ball[look],one.row,end);one.row=end;}
+      return one.canvas;
+    }
+    // Painted when first wanted, every picture of the first shot waits for a new one, and a Chromecast takes a video frame or
+    // more over each. So they are painted while the ball is held, a little at a time, and stop for a shot.
+    let ahead=[], aheadOf="", timer=0, holding=false;
+    function prepare(skins) {
+      if(aheadOf!==skins.join()) {
+        aheadOf=skins.join();ahead=[];
+        for(const skin of skins) {
+          for(let step=1;step<24;step++)ahead.push([skin,step]);
+          for(let row=30;row<=420;row+=30)ahead.push([skin,0,row]);
+        }
+      }
+      if(timer || !ahead.length || typeof setTimeout!=="function")return;
+      timer=setTimeout(()=>{
+        timer=0;
+        if(!holding)return;
+        texture(...ahead.shift());prepare(skins);
+      },16);
+      timer?.unref?.();
     }
     function ball(x,y,r,spin,look="classic") {
       g.drawImage(texture(look,r>55 ? 0 : Math.floor(spin*24)%24),x-r,y-r,2*r,2*r);
@@ -199,9 +224,9 @@
             if(n[0]*to[0]+n[1]*to[1]+n[2]*to[2]<=0)continue;
             const k=.62+.42*n[1]/len+.22*n[2]/len+.10*n[0]/len;
             const pts=face.map(i=>P(q[i][0],q[i][1]*flip,q[i][2])), ys=pts.map(p=>p[1]), top=Math.min(...ys), low=Math.max(...ys);
-            // A thin brace is one tone: shaded, each of its faces costs a TV as much as the whole base.
-            const tone=fade>.15?g.createLinearGradient(0,top,0,Math.max(low,top+1)):shine(rgb,k*(1-fade*.275));
-            if(fade>.15){tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));}
+            // A thin brace, the arms and the frame are one tone: shaded, each face costs a TV as much as the whole base.
+            const tone=fade>.25?g.createLinearGradient(0,top,0,Math.max(low,top+1)):shine(rgb,k*(1-fade*.275));
+            if(fade>.25){tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));}
             path(pts,tone,tone,1);
           }
         }
@@ -318,8 +343,12 @@
           picture(){g.save();g.globalAlpha=alpha;ball(X,Y,k0*.12,spin,skin);g.restore();}};
       }
       const held=place(f.ball||[0,1.20,range+.01],f.spin||0,1,leatherOf(f.gold)), {x:bx,y:by,z:bz}=held;
-      const [lx,ly,lz,left]=f.loose||[], old=left>0 && dist-lz>.6 ? place([lx,ly,lz],.31*lz+.4*lx,left,leatherOf(f.looseGold)) : null;
-      const inNet=bz<.23 && Math.abs(bx)<.24 && by<3.17 && by>2.36;
+      const down=([lx,ly,lz,left]=[],gold)=>left>0 && dist-lz>.6 ? place([lx,ly,lz],.31*lz+.4*lx,left,leatherOf(gold)) : null;
+      // The ball before, and the one before that.
+      const old=down(f.loose,f.looseGold), older=down(f.rolled,f.rolledGold);
+      // In the net a ball is behind the near cords and in front of the far ones. The one before may still be on its way through.
+      const within=b=>b.z<.23 && b.z>=-.23 && Math.abs(b.x)<.24 && b.y<3.17 && b.y>2.36;
+      const inNet=within(held), through=!!old && within(old);
       const show=!f.hideBall;
       // A contest has its rack at every spot. This one's empties as it is shot, and the gold ball comes last.
       const metal=[186,196,204];
@@ -328,16 +357,29 @@
         const reach=Math.min(1.42,center*.8/500), W=(x,y,z)=>[(side*reach+x)*C+z*S,y,z*C-(side*reach+x)*S];
         const from=6.67-.86, long=.98, depth=dist-(s*W(0,0,from)[0]+c*W(0,0,from)[2]);
         if(depth<.7)return;
+        // Each tube is an edge, its metal and a glint. Tubes as thick as each other share a stroke, and a rack across the court
+        // is so small that all of its tubes do: one by one, five racks cost a TV more than the rest of the hall.
+        const groups=new Map(), far=depth>3.5;
         const tube=(p,q,r)=>{
-          const A=P(...W(...p)),B=P(...W(...q));
-          line(A,B,"#1a2029",r*A[2]+2);line(A,B,shine(metal,.82),r*A[2]);line([A[0]-r*A[2]*.2,A[1]-r*A[2]*.2],[B[0]-r*B[2]*.2,B[1]-r*B[2]*.2],"#ffffffb0",Math.max(1,r*A[2]*.26));
+          const A=P(...W(...p)),B=P(...W(...q)), key=far?0:r+"/"+p[2];
+          if(!groups.has(key))groups.set(key,[]);
+          groups.get(key).push([A,B,r]);
         };
+        const weld=()=>{for(const tubes of groups.values()) {
+          const wide=tubes.reduce((sum,[A,,r])=>sum+r*A[2],0)/tubes.length;
+          for(const [color,width,off] of [["#1a2029",wide+2,0],[shine(metal,.82),wide,0],["#ffffffb0",Math.max(1,wide*.26),.2]]) {
+            g.beginPath();
+            for(const [A,B,r] of tubes){g.moveTo(A[0]-r*A[2]*off,A[1]-r*A[2]*off);g.lineTo(B[0]-r*B[2]*off,B[1]-r*B[2]*off);}
+            g.strokeStyle=color;g.lineWidth=width;g.stroke();
+          }
+        }};
         const [fx,fy,fk]=P(...W(0,0,from-long/2));
         g.fillStyle="#120d0a66";g.beginPath();g.ellipse(fx,fy,fk*.3,fk*.13,0,0,tau);g.fill();
         const rail=z=>.86+.1*(from-z)/long;
         for(const z of [from-long,from])for(const x of [-.17,.17]){tube([x,0,z],[x*.62,rail(z),z],.026);}
         tube([-.17,.14,from-long],[.17,.14,from-long],.02);tube([-.17,.14,from],[.17,.14,from],.02);
         for(const x of [-.105,.105])tube([x,rail(from-long),from-long],[x,rail(from),from],.024);
+        weld();
         balls.map((gold,i)=>[gold,from-.13-.255*i]).reverse().forEach(([gold,z])=>{
           const p=P(...W(0,rail(z)+.075,z));
           ball(p[0],p[1],p[2]*.12,.31+.07*k,gold?"gold":leatherOf());
@@ -347,7 +389,9 @@
       // Far ones first, so a near rack stands in front.
       racks.sort(([a],[b])=>Math.cos(angles[a]-angle)-Math.cos(angles[b]-angle));
       // The rack at this spot stands in front of a ball that bounces away, and otherwise with the rest.
-      const aside=f.rack && !old;
+      // Only a ball that goes wide of it can be behind it, so the rack mostly stays in the kept picture.
+      const wide=b=>b && ((f.spot===4?-b.x:b.x)+.13)/(dist-b.z)>(Math.min(1.42,center*.8/500)-.25)/(dist-4.83);
+      const aside=f.rack && !wide(old) && !wide(older);
       // Drawn once and kept while the view stands still, which it does but for a raised ball and the walk. A page that slept may
       // have lost what it kept, so that is made again after a pause and every few seconds.
       const now=Date.now(), of=[canvas.width,canvas.height,angle,lift,range,wood,over,f.clock!==undefined,f.rack?[f.spot,f.rack,aside?1:0,leatherOf()]:""].join();
@@ -360,13 +404,17 @@
         }
         g.setTransform(1,0,0,1,0,0);g.drawImage(kept,0,0);begin(screen);
       }
+      holding=!f.spin && of===last;
       last=of;lastAt=now;
+      if(holding)prepare(f.rack?[leatherOf(),"gold"]:[leatherOf(f.gold)]);
       if(f.clock!==undefined)digitsLit();
-      old?.shadow();if(show && f.spin)held.shadow();
-      if(old && lz<0)old.picture();
+      older?.shadow();old?.shadow();if(show && f.spin)held.shadow();
+      if(older && older.z<0)older.picture();
+      if(old && !through && old.z<0)old.picture();
       if(show && bz<-.23)held.picture();
-      net(false);rim(false);if(show && inNet && bz>=-.23)held.picture(); net(true);rim(true);
-      if(old && lz>=0)old.picture();
+      net(false);rim(false);if(through)old.picture();if(show && inNet)held.picture(); net(true);rim(true);
+      if(older && older.z>=0)older.picture();
+      if(old && !through && old.z>=0)old.picture();
       if(f.rack && !aside)rack(f.spot,f.rack);
       if(show && !inNet && bz>=-.23)held.picture();
     }

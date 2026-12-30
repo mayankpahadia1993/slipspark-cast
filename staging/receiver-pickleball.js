@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 215;
+  const RECEIVER_VERSION = 216;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1317,8 +1317,12 @@
     // MARK: Messages
 
     let clockOffset = null;
+    // The phone went and the TV says so. Its next word, whatever it is, takes that down: a phone that comes back to a game it
+    // had open says no hello.
+    let phoneAway = false;
     function handle(message) {
       if (!message || typeof message !== "object") return;
+      if (phoneAway) { phoneAway = false; if (chip) chip.hidden = !debug; }
       switch (message.t) {
         case "hello":
           if (perf) perf.reset();
@@ -1404,6 +1408,7 @@
       cover(false);
       if (view === "off") return;
       if (chip) { chip.hidden = false; chip.textContent = "Reconnecting…"; }
+      phoneAway = true;
       return setTimeout(() => setView({ v: "off" }), graceMs || 20000);
     }
 

@@ -558,8 +558,12 @@
 
     // MARK: Messages
 
+    // The phone went and the TV says so. Its next word, whatever it is, takes that down: a phone that comes back to a game it
+    // had open says no hello.
+    let phoneAway = false;
     function handle(message) {
       if (!message || typeof message !== "object") return;
+      if (phoneAway) { phoneAway = false; if (parts.chip) parts.chip.hidden = !debug; }
       switch (message.t) {
         case "hello": {
           if (perf) perf.reset();
@@ -609,6 +613,7 @@
       cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }
+      phoneAway = true;
       return setTimeout(() => { setView({ v: "off" }); if (parts.chip) parts.chip.hidden = true; }, graceMs || 20000);
     }
 

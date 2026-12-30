@@ -12,7 +12,7 @@
   const words=v=>typeof v==="string"&&v.length<=60?v:"";
   const near=(v,n,limit)=>v===undefined||(Array.isArray(v)&&v.length===n&&v.every(q=>Number.isFinite(q)&&Math.abs(q)<limit));
   // The games a phone may be playing (docs/design/BASKETBALL_MODES.md). None is a round of Practice.
-  const games={contest:{name:"CONTEST",shots:15,points:20},buzzer:{name:"BUZZER BEATER",shots:3,points:3},horse:{name:"H-O-R-S-E",shots:81,points:0}};
+  const games={contest:{name:"CONTEST",shots:15,points:35},buzzer:{name:"BUZZER BEATER",shots:3,points:3},horse:{name:"H-O-R-S-E",shots:81,points:0}};
   const word="HORSE", calls={swish:"Swish only",glass:"Off the glass"};
   const whole=(v,low,high)=>Number.isInteger(v)&&v>=low&&v<=high;
   const id=v=>typeof v==="string"&&/^[a-z]{1,16}$/.test(v);
@@ -27,7 +27,7 @@
     if(f.mode!=="horse")return true;
     const h=f.horse;
     return !!h&&Array.isArray(h.letters)&&h.letters.length===2&&h.letters.every(n=>whole(n,0,5))&&whole(h.seat,0,1)&&
-      whole(h.shooter,0,1)&&typeof h.matching==="boolean";
+      whole(h.shooter,0,1)&&typeof h.matching==="boolean"&&(h.together===undefined||typeof h.together==="boolean");
   }
   // The marks of the last picture, for the result's spots. The result itself carries only the score.
   let taken=[], final=null;
@@ -41,7 +41,7 @@
       (f.cord!==undefined && (!Array.isArray(f.cord)||![1,3].includes(f.cord.length)||
         !f.cord.every(x=>Number.isFinite(x)&&Math.abs(x)<4)))||
       (f.hits && (!Array.isArray(f.hits)||f.hits.length>(played?81:15)))||
-      !near(f.loose,4,30)||(f.angle!==undefined&&!(Number.isFinite(f.angle)&&Math.abs(f.angle)<1.6))||
+      !near(f.loose,4,30)||!near(f.rolled,4,30)||(f.angle!==undefined&&!(Number.isFinite(f.angle)&&Math.abs(f.angle)<1.6))||
       (f.message && (typeof f.message!=="string"||f.message.length>40)))return null;
     const frame=game.readFrame(message,()=>null);
     if(!frame)return null;
@@ -54,14 +54,16 @@
       hint:words(f.hint)||(judged?"":told),p:f.away?2:f.paused?1:0,
       ...(played?{game:f.mode,points:f.points,clock:f.clock,gold:f.gold===true,warm:f.warm===true,place:words(f.place),us:f.us,them:f.them,horse:f.horse}:{})}});
   }
+  // No ball moves this far between two pictures. It is the next one, in the hands, while the one before is still falling.
+  const another=(p,q)=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])+Math.abs(p[2]-q[2])>2;
   function blend(a,b,u) {
-    if(!b||!u||a.court.index!==b.court.index||a.court.paused||b.court.paused)return a;
+    if(!b||!u||a.court.index!==b.court.index||a.court.paused||b.court.paused||another(a.court.ball,b.court.ball))return a;
     const from=a.court.cord, to=b.court.cord;
     const cord=from && to && from.length===to.length && from[0]<=to[0]?
       [from[0]+u*(to[0]-from[0]),...from.slice(1)]:from;
     const between=(p,q)=>p.map((v,i)=>v+(q[i]-v)*u);
     const drawn=Object.assign({},a.court,{ball:between(a.court.ball,b.court.ball),cord});
-    if(a.court.loose&&b.court.loose)drawn.loose=between(a.court.loose,b.court.loose);
+    for(const key of ["loose","rolled"])if(a.court[key]&&b.court[key])drawn[key]=between(a.court[key],b.court[key]);
     for(const key of ["lift","spin"])if(Number.isFinite(a.court[key])&&Number.isFinite(b.court[key]))
       drawn[key]=a.court[key]+(b.court[key]-a.court[key])*u;
     // The walk round the arc. The last step of it arrives at the spot itself.
@@ -84,8 +86,10 @@
       marks:view.marks.map((_,i)=>marks[i]===undefined?(i===2?"gold":""):marks[i]?(i===2?"yes gold":"yes"):"no"),
       rows:[["POINTS",String(v.points)],[v.gold?"GOLD BALL":"SHOT",String(v.shot)]]});
     if(v.game==="buzzer")return Object.assign(view,{rows:[["HOME",String(v.us)],["AWAY",String(v.them)]],footName:v.warm?"WARM-UP":"SPOT"});
-    const {letters,seat,shooter,matching,call}=v.horse, given=n=>word.slice(0,n).split("").join("·")||"–";
-    return Object.assign(view,{turn:shooter,rows:[["YOU",given(letters[seat])],["FRIEND",given(letters[1-seat])]],
+    const {letters,seat,shooter,matching,call,together}=v.horse, given=n=>word.slice(0,n).split("").join("·")||"–";
+    // Two at one phone go by number.
+    const [first,second]=together?["PLAYER 1","PLAYER 2"]:["YOU","FRIEND"];
+    return Object.assign(view,{turn:shooter,rows:[[first,given(letters[seat])],[second,given(letters[1-seat])]],
       footName:matching?"MATCH IT":"SHOT",foot:view.foot+(calls[call]?" · "+calls[call].toUpperCase():"")});
   }
   const core=Object.assign({},game,{
@@ -103,11 +107,12 @@
     },
     resultView(r){
       if(final){
-        const {mode,points,horse}=final;
-        if(mode==="contest")return {eyebrow:"THREE-POINT CONTEST",title:points+" / 20",won:points===20,spots:perSpot()};
+        const {mode,points,score,horse}=final;
+        if(mode==="contest")return {eyebrow:"THREE-POINT CONTEST",title:points+(points===1?" point":" points"),won:score===games.contest.shots,spots:perSpot()};
         if(mode==="buzzer")return {eyebrow:"BUZZER BEATER",title:points?"It counts!":"No good",won:points>0,spots:[]};
         const mine=horse.letters[horse.seat], theirs=horse.letters[1-horse.seat];
-        return {eyebrow:"H-O-R-S-E",title:mine===theirs?"All square":mine<theirs?"You win":"Your friend wins",won:mine<theirs,spots:[]};
+        const names=horse.together?["Player 1 wins","Player 2 wins"]:["You win","Your friend wins"];
+        return {eyebrow:"H-O-R-S-E",title:mine===theirs?"All square":names[mine<theirs?0:1],won:horse.together?mine!==theirs:mine<theirs,spots:[]};
       }
       const score=(r&&r.score)||0, whole=taken.length===15&&taken.filter(Boolean).length===score;
       return {eyebrow:"BASKETS MADE",title:score+" / 15",won:score===15,
