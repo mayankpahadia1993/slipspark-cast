@@ -1,25 +1,36 @@
 {
   "environment": "staging",
-  "commit": "94575ec10a04305ee6b416b57d51bd5cb34fcb1d",
-  "subject": "Stage receiver 202 for Basketball net motion and Boxing Punching Bag",
-  "receiverTree": "3cac454decc542a5c9a799ea304e4be9abbc244e",
-  "revision": 202,
-  "deployedAt": "2026-12-30T04:16:26Z",
+  "commit": "fa63e924cf1fb96d5f6709c501527aa66670cde8",
+  "subject": "Receiver 203: colour the next opening while the result shows",
+  "receiverTree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
+  "revision": 203,
+  "deployedAt": "2026-12-30T06:45:47Z",
   "previous": {
-    "tree": "051571deb52bfb210408bdc683f50539c5efb03f",
+    "tree": "3cac454decc542a5c9a799ea304e4be9abbc244e",
     "changed": [
-      "boxing/BoxingBag-0.webp",
-      "boxing/manifest.json",
-      "boxing/small/BoxingBag-0.webp",
       "index.html",
-      "receiver-basketball-court.js",
-      "receiver-basketball.js",
-      "receiver-boxing-core.js",
-      "receiver-boxing.js",
-      "receiver-pickleball.js"
+      "receiver-pickleball.js",
+      "receiver-scene-core.js",
+      "receiver-scene.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "051571deb52bfb210408bdc683f50539c5efb03f",
+      "changed": [
+        "boxing/BoxingBag-0.webp",
+        "boxing/manifest.json",
+        "boxing/small/BoxingBag-0.webp",
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js",
+        "receiver-boxing-core.js",
+        "receiver-boxing.js",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js"
+      ]
+    },
     {
       "tree": "66b988e23f6157cad310da0ce362ee60a99d44b1",
       "changed": [
@@ -62,6 +73,8 @@
         "receiver-boxing.js",
         "receiver-core.js",
         "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js",
         "receiver.js"
       ]
     },
@@ -115,27 +128,6 @@
     },
     {
       "tree": "bb9fdcb322117d57dfab025d5119136a409f42a9",
-      "changed": [
-        "badminton/BadmintonRoster.webp",
-        "basketball/arena.webp",
-        "boxing/BoxingBag-0.webp",
-        "boxing/manifest.json",
-        "boxing/small/BoxingBag-0.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "0f007958a0d93d140ea6627eee104c352a56608b",
       "changed": [
         "badminton/BadmintonRoster.webp",
         "basketball/arena.webp",

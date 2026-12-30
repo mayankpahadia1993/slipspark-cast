@@ -1490,9 +1490,10 @@
   // localStorage and one IndexedDB. Served from a folder named `staging` it
   // keeps its own names, so a test on it never narrows production's canvas
   // or fills production's picture cache. Production keeps the names it has
-  // always had.
+  // always had. `lab/` (Dec 29 2026, the unpublished "RallyCade Lab" app, our
+  // own registered TVs only) keeps its own the same way.
   function storageNames(pathname) {
-    const suffix = /\/staging\/[^/]*$/.test(String(pathname || "")) ? "-staging" : "";
+    const folder = /\/(staging|lab)\/[^/]*$/.exec(String(pathname || "")), suffix = folder ? "-" + folder[1] : "";
     // Receiver 77: `kept`, the receiver's own pictures kept on the TV (receiver-scene.js keptURL).
     return { canvas: "rallycade-scene-canvas" + suffix, pictures: "rallycade-scene" + suffix, kept: "rallycade-receiver-pictures" + suffix };
   }

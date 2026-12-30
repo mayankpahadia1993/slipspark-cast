@@ -3121,7 +3121,9 @@
       dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
         cut, wear.look, wear.gear, wear.style);
     }
-    function warmFirstContact(page, wear) {
+    // Between poses on the result screen: its own animation keeps its frames.
+    const NEXT_POSE_MS = 45;
+    function warmFirstContact(page, wear, spacing) {
       if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on) return;
       // Use Cricket Home and positioning for the entire opening set. Don't
       // spend any other sport's memory or start another queue on re-hello.
@@ -3132,7 +3134,7 @@
       const generation = pictureLoadGeneration;
       // A webOS launch can finish decoding the field with less than a second
       // of positioning left. Yield between poses without sleeping through it.
-      const delay = early ? 0 : options.onDemandFilm ? 8 : 45;
+      const delay = spacing != null ? spacing : early ? 0 : options.onDemandFilm ? 8 : 45;
       function step() {
         queue.pending = false;
         if (released || generation !== pictureLoadGeneration || filmReady !== page ||
@@ -3175,6 +3177,25 @@
         filmMask(filmReady, "ready", "kit");
         filmMask(filmReady, "ready", "gear");
       }
+    }
+
+    // Receiver 203. An innings evicts the opening's coloured strokes (156 poses, MAX_PACKED_DRESSED holds little more), and
+    // they were made again only once Play was pressed: 7.6 s of "Getting the TV ready" for another Nets on the Guest Room
+    // Ultra (A17, tester 27908). Make them while the result is up, once it has arrived, a pose at a time. A stadium that
+    // comes back on (the chase, a pause left) stops the queue, and setOn's own check then finds only what is missing.
+    const NEXT_OPENING_DELAY_MS = 1200;
+    let nextOpeningTimer = null;
+    function prepareNextOpening() {
+      if (nextOpeningTimer) window.clearTimeout(nextOpeningTimer);
+      nextOpeningTimer = null;
+      if (!packsFilm() || !phoneWaitsSteady) return;
+      nextOpeningTimer = window.setTimeout(() => {
+        nextOpeningTimer = null;
+        if (released || on || !cricketWanted || !senderUsesFilm || !matchWear || !filmReady || !filmReady.pixels ||
+            !shotKitReady() || (filmReady.contacts && filmReady.contacts.pending)) return;
+        filmReady.contacts = null;
+        warmFirstContact(filmReady, matchWear, NEXT_POSE_MS);
+      }, NEXT_OPENING_DELAY_MS);
     }
 
     // Decode the 4 MP WebP straight into the bitmap the TV keeps.
@@ -4982,6 +5003,7 @@
       const wentOff = on && !value;
       on = !!value;
       if (wentOff && resumePrune) resumePrune();
+      if (wentOff) prepareNextOpening();
       if (wentOff && hasHello && !released && judgesWarmth() && !drawingWarm()) wantRehearsal(performance.now(), true);
       root.hidden = !on;
       document.body.dataset.scene = on ? "on" : "off";
