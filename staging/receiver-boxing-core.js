@@ -58,7 +58,7 @@
   // words off the rival and your gloves, and show one instruction at a time"): [x, y, width, height]. One word at a time,
   // beside him under the bars, where neither he nor the player's hands ever come; Shadow Boxing's chips on the other side;
   // the count and a knockout in the middle, over whoever lies on the canvas.
-  const PLACES = { say: { fight: [914, 100, 312, 110], shadow: [957, 124, 269, 110] }, chips: [52, 96, 271, 132], middle: [390, 96, 500, 314], end: [272, 100, 736, 180] };
+  const PLACES = { say: { bag: [957, 124, 269, 110], fight: [914, 100, 312, 110], shadow: [957, 124, 269, 110] }, chips: [52, 96, 271, 132], middle: [390, 96, 500, 314], end: [272, 100, 736, 180] };
   // The biggest each kind is written there; and an instruction's plate round it, both sides together.
   const MOST = { tell: 74, gap: 68, counter: 68, go: 88, ready: 58, over: 70, end: 154, word: 60, small: 44, hint: 50, why: 23, rule: 33 };
   const PLATE = 34, ARROW = 0.95;
@@ -532,7 +532,7 @@
     const m = match && typeof match === "object" ? match : {};
     const names = Array.isArray(m.names) ? m.names : [];
     const labels = Array.isArray(m.labels) ? m.labels : [];
-    return { mode: mode === "shadow" ? "shadow" : "fight", player: text(names[0] || "YOU", 16), rival: text(names[1] || "RIVAL", 16), level: text(m.level, 24), title: text(m.title, 24),
+    return { mode: mode === "shadow" || mode === "bag" ? mode : "fight", player: text(names[0] || "YOU", 16), rival: text(names[1] || "RIVAL", 16), level: text(m.level, 24), title: text(m.title, 24),
       pips: clamp(whole(m.pips), 0, 3), touch: m.touch === 1,
       labels: { calories: text(labels[0] || "KCAL EST.", 16), punches: text(labels[1] || "PUNCHES", 16), streak: text(labels[2] || "STREAK", 16), burnout: text(labels[3] || "BURNOUT", 16) } };
   }
@@ -548,6 +548,8 @@
     if (fight) {
       view.player = boxerView(h.p, w.player);
       view.rival = boxerView(h.r, w.rival);
+    } else if (w.mode === "bag") {
+      view.punches = whole(h.pu);
     } else {
       view.streak = whole(h.sk); view.multiplier = Math.max(1, whole(h.mx)); view.score = whole(h.sc); view.punches = whole(h.pu); view.calories = whole(h.kc);
       view.labels = w.labels;
@@ -619,8 +621,8 @@
   function readyView(ready, loading, mode) {
     const r = ready && typeof ready === "object" ? ready : {};
     return { eyebrow: text(r.eyebrow || "BOXING · BETA", 48),
-      title: loading ? (mode === "shadow" ? "Getting the gym ready" : "Getting the ring ready") : text(r.title || "Get ready on your phone", 48),
-      detail: loading ? "The round starts on your phone; the TV joins in a moment." : text(r.detail, 120), line: text(r.line, 80) };
+      title: loading ? (mode === "shadow" || mode === "bag" ? "Getting the gym ready" : "Getting the ring ready") : text(r.title || "Get ready on your phone", 48),
+      detail: loading && mode === "bag" ? "Start punching on your phone. The TV joins in a moment." : loading ? "The round starts on your phone; the TV joins in a moment." : text(r.detail, 120), line: text(r.line, 80) };
   }
 
   // The result card: the phone's own words and numbers.

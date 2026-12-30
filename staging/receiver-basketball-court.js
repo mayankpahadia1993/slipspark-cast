@@ -6,6 +6,38 @@
   const spots = ["Left corner", "Left wing", "Top of the arc", "Right wing", "Right corner"];
   const angles = [-82,-43,0,43,82].map(deg => deg * Math.PI / 180);
 
+  // Knotted rows in shot coordinates. Only the twelve ties are rigid.
+  // The ball opens the narrow throat locally. A downward tug travels to the
+  // hem, then the unloaded net swings back with progressively smaller arcs.
+  function netMesh(f,angle=angles[f.spot]){
+    const [age,x,z]=f.cord || [-1], made=x!==undefined;
+    const rows=[.231,.206,.171,.139,.112,.108,.122];
+    const [bx,by,bz]=f.ball || [0,0,0];
+    return rows.map((radius,j)=>{
+      const u=j/(rows.length-1), t=Math.max(0,age-.078*u);
+      const tug=made?Math.sin(t*16)*Math.exp(-5.6*t)*u:0;
+      const shake=!made?Math.sin(t*61)*Math.exp(-14*t)*u:0;
+      const swing=made?Math.sin(t*13)*Math.exp(-5.3*t)*u:0;
+      // The hem fans as the ball exits. Backspin rolls each successive
+      // row out and under, with a smaller opposite kick on the return.
+      const flick=made?Math.sin(Math.max(0,t-.044)*26)*Math.exp(-8*Math.max(0,t-.044))*u*u:0;
+      let cx=made?x*2*swing:.024*shake, cz=made?(z*2-.181)*swing:0;
+      const y=3.034-.427*u-.182*tug-.009*shake;
+      let r=radius+.021*tug+.056*flick;
+      if(made && j && Math.abs(by-y)<.16){
+        // Follow the sphere in the contact band, fading out past its poles.
+        const follow=Math.max(0,1-((by-y)/.16)**2);
+        cx+=(bx-cx)*follow; cz+=(bz-cz)*follow;
+        const section=Math.sqrt(Math.max(0,.127**2-(by-y)**2));
+        r=Math.max(r,section+Math.hypot(cx-bx,cz-bz));
+      }
+      return Array.from({length:12},(_,i)=>{
+        const a=angle+tau*(i+(j%2)*.5)/12+.17*flick;
+        return [cx+r*Math.cos(a),y-.039*flick*Math.sin(a),cz+r*Math.sin(a)];
+      });
+    });
+  }
+
   // Lit, pebbled leather. Project the grooves onto the sphere before rotating it for backspin.
   function leather(canvas, phase) {
     const n = canvas.width, ctx = canvas.getContext("2d"), data = ctx.createImageData(n,n);
@@ -141,23 +173,26 @@
         for(const [y,width,color] of [[3.042,5.6,"#752410"],[3.05,4.2,"#ff4d12"],[3.061,1.4,"#ffab63"]])
           path(ring(0,0,.232,y,start,Math.PI),null,color,width,false);
       }
+      const mesh=netMesh(f,angle);
+      const projected=mesh.map(row=>row.map(([x,y,z])=>P(x*c+z*s,y,z*c-x*s)));
       function net(front) {
-        const sway=f.net||0;
-        for(let i=0;i<12;i++) {
-          const a=i*tau/12, facing=Math.sin(a+angle)>0;
-          if(facing!==front) continue;
-          for(const k of [-1,1]) {
-            const pts=[.231,.208,.17,.146,.139,.142].map((r,j)=>{
-              const t=a+k*j*Math.PI/12;
-              return P(r*Math.cos(t)+.032*sway*j/5,3.034-j*(.085+.016*sway),r*Math.sin(t)-.08*sway*j/5);
-            });
-            path(pts,null,front?"#fffdf3":"#c3cac6",front?1.9:1.23,false);
+        // Split each diagonal by its current depth. Back strands disappear
+        // behind the ball, and the near cords lie over the leather.
+        g.beginPath();
+        for(let j=1;j<mesh.length;j++)for(let i=0;i<12;i++){
+          for(const k of [i,(i+(j%2?1:11))%12]){
+            const mid=(mesh[j][i][2]+mesh[j-1][k][2])*.5;
+            if((mid>=0)!==front)continue;
+            const a=projected[j-1][k], b=projected[j][i];
+            g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);
           }
         }
+        g.strokeStyle=front?"#39404799":"#33405466";g.lineWidth=front?2.8:2.3;g.stroke();
+        g.strokeStyle=front?"#fffef4":"#c2d3dc";g.lineWidth=front?1.74:1.22;g.stroke();
       }
       const b=f.ball||[0,1.20,6.68], [X,Y,K]=P(b[0]*c+b[2]*s,b[1],b[2]*c-b[0]*s);
       const picture=()=>!f.hideBall && ball(X,Y,K*.12,f.spin||0);
-      const inNet=b[2]<.23 && Math.abs(b[0])<.24 && b[1]<3.17 && b[1]>2.51;
+      const inNet=b[2]<.23 && Math.abs(b[0])<.24 && b[1]<3.17 && b[1]>2.36;
       if(b[2]<-.23) picture();
       net(false);rim(false);if(inNet && b[2]>=-.23)picture(); net(true);rim(true);
       if(!inNet && b[2]>=-.23)picture();
@@ -170,5 +205,5 @@
     }
     return {draw};
   }
-  root.BasketCourt={court,spots,angles};
+  root.BasketCourt={court,spots,angles,netMesh};
 })(typeof exports==="object" ? exports : window);

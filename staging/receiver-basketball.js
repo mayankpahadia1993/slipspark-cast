@@ -12,15 +12,20 @@
       !Number.isInteger(f.index)||f.index<0||f.index>14||Math.floor(f.index/3)!==f.spot||
       !Number.isInteger(f.score)||f.score<0||f.score>15||!Array.isArray(f.ball)||f.ball.length!==3||
       !f.ball.every(v=>Number.isFinite(v)&&Math.abs(v)<30)||
+      (f.cord!==undefined && (!Array.isArray(f.cord)||![1,3].includes(f.cord.length)||
+        !f.cord.every(x=>Number.isFinite(x)&&Math.abs(x)<4)))||
       (f.hits && (!Array.isArray(f.hits)||f.hits.length>15))||
       (f.message && (typeof f.message!=="string"||f.message.length>40)))return null;
     const frame=game.readFrame(message,()=>null);
     return frame&&Object.assign(frame,{scene:{ops:[],court:f}});
   }
   function blend(a,b,u) {
-    if(!b||!u||a.court.index!==b.court.index||a.court.paused||a.court.hideBall)return a;
+    if(!b||!u||a.court.index!==b.court.index||a.court.paused||b.court.paused)return a;
+    const from=a.court.cord, to=b.court.cord;
+    const cord=from && to && from.length===to.length && from[0]<=to[0]?
+      [from[0]+u*(to[0]-from[0]),...from.slice(1)]:from;
     const ball=a.court.ball.map((v,i)=>v+(b.court.ball[i]-v)*u);
-    return {ops:[],court:Object.assign({},a.court,{ball})};
+    return {ops:[],court:Object.assign({},a.court,{ball,cord})};
   }
   const core=Object.assign({},game,{
     VERSION:1, LETTERS:"B", decodeFrame, brushes:()=>({}),

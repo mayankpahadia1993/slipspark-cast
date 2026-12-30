@@ -78,6 +78,8 @@
 .bx-time { min-width: 104px; text-align: center; font-size: 44px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .bx-time.bx-ten { color: var(--gold); animation: bx-beat 1s ease-out infinite; }
 @keyframes bx-beat { 0% { transform: scale(1.16); } 30% { transform: scale(1); } }
+.bx-bag { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 21px; border-radius: 18px; background: rgba(5,12,15,.77); font-size: 17px; font-weight: 800; }
+.bx-bag b { color: #ffcb63; font-size: 34px; font-weight: 900; }
 .bx-minis { flex: 1; display: flex; gap: 20px; }
 .bx-mini { display: flex; flex-direction: column; justify-content: center; height: 64px; padding: 0 20px; border-radius: 24px; line-height: 1; }
 .bx-mini b { font-size: 29px; font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -193,6 +195,7 @@
     <div class="bx-veil" data-bx="veil" hidden></div>
     <div class="bx-top">
       <div class="bx-side bx-mine" data-bx="mine"><span class="bx-name bx-shadow"></span><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><div class="bx-pips"></div></div>
+      <div class="bx-bag" data-bx="bag" hidden><b data-bx="bag-total">0</b>PUNCHES</div>
       <div class="bx-minis" data-bx="minis" hidden>
         <div class="bx-mini bx-glass"><b data-bx="kcal">0</b><span data-bx="kcal-label">KCAL EST.</span></div>
         <div class="bx-mini bx-glass"><b data-bx="punches">0</b><span data-bx="punches-label">PUNCHES</span></div>
@@ -423,7 +426,7 @@
     // at a time: the ring's go when the gym's are asked for.
     function preload(nextMode, sheets) {
       const names = Array.isArray(sheets) ? sheets.filter((s) => typeof s === "string").slice(0, 32) : [];
-      if (nextMode === "fight" || nextMode === "shadow") mode = nextMode;
+      if (nextMode === "fight" || nextMode === "shadow" || nextMode === "bag") mode = nextMode;
       if (!names.length) return Promise.resolve();
       if (heldMode !== null && mode !== heldMode) letGo();
       heldMode = mode;
@@ -604,7 +607,7 @@
     // The plate at rest under a card, when the round's picture is not on the canvas.
     function paintStill() {
       if (!ctx || !manifest || view === "off" || (view === "match" && drawn) || (view === "result" && lastKey)) return;
-      const name = mode === "shadow" ? "BoxingGym" : "BoxingRing";
+      const name = mode === "shadow" || mode === "bag" ? "BoxingGym" : "BoxingRing";
       const plate = plates.get(name), spec = manifest.plates && manifest.plates[name];
       if (!plate || !spec || !spec.crop) return;
       sizeCanvas();
@@ -654,7 +657,7 @@
       show(hud, !!h);
       if (!h) return;
       const fight = h.mode === "fight";
-      set("mode", h.mode, (v) => { hud.dataset.mode = v; const [x, y, wide, high] = core.PLACES.say[v]; hud.style.setProperty("--sx", x + wide / 2 + "px"); hud.style.setProperty("--sy", y + high / 2 + "px"); show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, !fight); show(parts.score, !fight); });
+      set("mode", h.mode, (v) => { hud.dataset.mode = v; const [x, y, wide, high] = core.PLACES.say[v]; hud.style.setProperty("--sx", x + wide / 2 + "px"); hud.style.setProperty("--sy", y + high / 2 + "px"); show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, v === "shadow"); show(parts.score, v === "shadow"); show(parts.bag, v === "bag"); show(parts.clock, v !== "bag"); });
       // Covered (a rest, the pause, the player lost): the picture dims under the card, and the top row with it.
       set("dim", h.dim, (v) => { hud.classList.toggle("bx-dim", v); show(parts.veil, v); });
       set("round", h.round + "/" + h.rounds, () => { setText(parts.round, "R" + h.round); setText(parts.of, "OF " + h.rounds); });
@@ -664,6 +667,8 @@
       if (fight) {
         bar("mine", "p", h.player, h.pips);
         bar("theirs", "r", h.rival, h.pips);
+      } else if (h.mode === "bag") {
+        set("bag-total", h.punches, (v) => setText(parts["bag-total"], v));
       } else {
         set("kcal", h.calories, (v) => setText(parts.kcal, v));
         set("punches", h.punches, (v) => setText(parts.punches, v));
@@ -854,7 +859,7 @@
       else if (began && !options.manualClock) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
-      if (message.mode === "fight" || message.mode === "shadow") mode = message.mode;
+      if (message.mode === "fight" || message.mode === "shadow" || message.mode === "bag") mode = message.mode;
       if (message.match) words = core.matchWords(message.match, mode);
       if (began) {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
