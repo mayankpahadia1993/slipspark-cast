@@ -87,6 +87,8 @@
   // time, `up` and `down` ms a second; arrivals handled after the TV's page
   // had stalled (`stalled`), or in the match's first `warmup` ms, ask for
   // nothing; and its window is ~2 s of frames.
+  // A contact's sound is asked for up to a frame (30 a second) and a little before the frame that shows it.
+  const SOUND_AHEAD = 50;
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
 
   const KINDS = new Set(["P", "S", "p", "B", "N", "F", "R", "V"]);
@@ -324,6 +326,17 @@
       // The arrivals so far forgotten (receiver 97): those of a match's start came while the TV's page was busy loading and
       // warming its pictures, and their lateness, the TV's own, took the delay to ~215 ms for the match's first seconds.
       forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
+      // Ms until the picture reaches the phone's moment `at` (negative: since it did), for the game's sound on the TV
+      // (receiver-sound.js); null before the clocks have met. The same clock `at` draws by, turned round: in a fast game
+      // the contact's own frame is shown as it arrives and the moments after it at three quarters of their pace, until the
+      // usual delay is back. A sound can come a frame before its contact's picture, so its moment may be a little earlier.
+      until(moment, local) {
+        const now = phoneTime(local);
+        if (now === null || !Number.isFinite(moment)) return null;
+        const usual = moment + delay - now;
+        if (!fast || contact === -Infinity || moment < contact - SOUND_AHEAD) return usual;
+        return Math.min(usual, contactAt + Math.max(0, moment - contact) / 0.75 - now);
+      },
       // The moment shown at `local`, the frame for it (blended) and how old
       // the picture is against the phone (`stale`, ms).
       at(local) {

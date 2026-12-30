@@ -5508,8 +5508,7 @@
     function keptFile(path) {
       return atMost(bundledLoaded, 4000).then(() => keptURL(path)).catch(() => path);
     }
-
-    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
+    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, get busy() { return preloading > 0 && !released; }, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
       pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).

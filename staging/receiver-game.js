@@ -480,7 +480,7 @@
       NAMESPACE: spec.namespace, handle, drawAt, senderLeft, report, playout, preload, setView, selectGame, sizeCanvas, releaseGame, perf,
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return store.plan || currentMemoryPlan(); }, store, send,
-      loaded: () => store.ready, get failed() { return store.failed; },
+      loaded: () => store.ready, get busy() { return !store.ready && !store.empty; }, get failed() { return store.failed; },
       stats: () => maybeReport(true), held: () => ({ files: store.files, mb: store.mb, plan: store.plan ? store.plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };

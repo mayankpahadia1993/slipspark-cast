@@ -1031,6 +1031,7 @@
       get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); }, perf,
       loaded: () => loadedAt !== null && loading.count === 0,
+      get busy() { return loading.count > 0 || fetching.size > 0; },
       // Nothing is on its way: every file asked for is here and every decode begun is done (films and tests wait for it).
       settled: () => loading.count === 0 && fetching.size === 0 && decoding.size === 0 && [...images.values()].every((image) => image.complete),
       stats: () => maybeReport(true), held: heldNow, releaseGame,

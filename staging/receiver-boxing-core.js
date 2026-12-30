@@ -249,6 +249,11 @@
       target(frameGap) { return timing.target(frameGap, offset !== null); },
       settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
       forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
+      // Ms until the picture reaches the phone's moment `at` (pickleball's playout.until), for the round's sound on the TV.
+      until(moment, local) {
+        const now = phoneTime(local);
+        return now === null || !Number.isFinite(moment) ? null : moment + delay - now;
+      },
       at(local) {
         const now = phoneTime(local);
         if (now === null || !frames.length) return null;

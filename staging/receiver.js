@@ -57,8 +57,8 @@
   let tipOwner = null, tipClock = 0, tipFrom = 0, tipTimer = null;
   function showTip() {
     const tips = window.RallycadeTips, elapsed = performance.now() - tipFrom;
-    // Every TV that runs this page leaves the game's sound on the phone, the offline TV apps too.
-    const tip = tips && tips.pick(tipOwner, true, tipClock, elapsed);
+    // The offline TV apps leave the game's sound on the phone; a Chromecast does with a phone that keeps it.
+    const tip = tips && tips.pick(tipOwner, true, tipClock, elapsed, !!(window.__rallycadeSound && window.__rallycadeSound.plays(tipOwner)));
     text("loading-tip-label", tip ? tips.LABELS[tip.kind] : "");
     text("loading-tip-text", tip ? tip.text : "");
     if (tip) tipTimer = setTimeout(showTip, tips.SECONDS * 1000 - elapsed % (tips.SECONDS * 1000));
@@ -805,6 +805,37 @@
       context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => music.stop());
       window.addEventListener("pagehide", () => music.stop());
       window.addEventListener("unload", () => music.stop());
+    }
+    // Receiver 215 (Dec 29 2026, the owner: "In chromecast could we move the sound to the tv?"; Dec 30: "Get all sports
+    // fixed now"): each game's own sound, on that game's picture (receiver-sound.js). The files are kept on the TV with the
+    // stadium's pictures and load only when a phone asks for a game's, after that game's pictures, never at page load.
+    // Pictures left queued for later (no game chosen yet) don't count: they can wait there for as long as nobody plays.
+    const soundModule = window.RallycadeSound, AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (soundModule && AudioContextClass) {
+      const games = { cricket: scene, pickleball, boxing, penalties: penalties && penalties.penalties,
+        badminton: badminton && badminton.game, basketball: basketball && basketball.game };
+      const sound = soundModule.createPlayer({
+        sports: () => Object.keys(soundModule.SPORTS).filter((name) => name === "cricket" || !!games[name]),
+        quiet: soundModule.picturesFirst((name) => !!(games[name] && games[name].busy)),
+        makeContext: () => new AudioContextClass({ latencyHint: "interactive" }),
+        load: soundModule.fileLoader(() => scene),
+        delayUntil: (at, name) => {
+          if (name !== "cricket") return games[name] ? games[name].playout.until(at, performance.now()) : null;
+          const phone = scene ? scene.clock.phoneNow(performance.now()) : null;
+          return phone === null ? null : at - phone;
+        },
+        decode64: (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0)).buffer,
+        send: (sender, message) => context.sendCustomMessage(soundModule.NAMESPACE, sender, message) });
+      window.__rallycadeSound = sound;
+      options.customNamespaces[soundModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
+      context.addCustomMessageListener(soundModule.NAMESPACE, (event) => {
+        if (!acceptsChannel(event)) return;
+        try { sound.handle(event.senderId, event.data); } catch (error) { reportFailure("sound", error); }
+      });
+      context.addEventListener(window.cast.framework.system.EventType.SENDER_DISCONNECTED, (event) => sound.disconnected(event.senderId));
+      context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => sound.stop());
+      window.addEventListener("pagehide", () => sound.stop());
+      window.addEventListener("unload", () => sound.stop());
     }
     if (pickleball) {
       let pickleballSender = null, pickleballGone = 0;

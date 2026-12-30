@@ -618,7 +618,7 @@
       NAMESPACE, handle, drawAt, senderLeft, report, playout, preload, setView, selectGame, sizeCanvas, releaseGame, perf,
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
-      loaded: () => loadedAt !== null, get failed() { return failed; },
+      loaded: () => loadedAt !== null, get busy() { return !!loading && loadedAt === null; }, get failed() { return failed; },
       stats: () => maybeReport(true), held: () => ({ files: held.size + locker.files, mb: heldMB(), plan: plan ? plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };

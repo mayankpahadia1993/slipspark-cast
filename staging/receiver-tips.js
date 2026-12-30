@@ -29,17 +29,17 @@
     {"id": "soccer-wait", "kind": "know", "games": ["penalties"], "text": "Take your time. The kicker only runs up once you kick."},
     {"id": "learns-timing", "kind": "know", "games": ["cricket", "pickleball"], "text": "The game learns your timing on each screen. Give it a few balls."},
     {"id": "game-mode", "kind": "tip", "text": "For quicker reactions, turn on Game Mode on your TV."},
-    {"id": "phone-sound", "kind": "know", "chromecast": true, "text": "Game sound comes from your phone. Turn it up."}
+    {"id": "phone-sound", "kind": "know", "chromecast": true, "phoneSound": true, "text": "Game sound comes from your phone. Turn it up."}
   ];
 
   // The nth line of a wait that began at `clock` (milliseconds since 1970). The minute picks the first one, so the
   // phone and the TV open on the same line without a message between them. A line the TV may not show is stepped over.
-  function pick(game, chromecast, clock, elapsed) {
+  function pick(game, chromecast, clock, elapsed, tvSound = false) {
     const lines = LINES.filter(line => !line.games || line.games.includes(game));
     if (!lines.length) return null;
     const minute = Math.max(0, Math.floor(clock / 60000)), count = lines.length;
     const start = (3 * minute + Math.floor(minute / count)) % count;
-    const told = lines.slice(start).concat(lines.slice(0, start)).filter(line => chromecast || !line.chromecast);
+    const told = lines.slice(start).concat(lines.slice(0, start)).filter(line => (chromecast || !line.chromecast) && !(tvSound && line.phoneSound));
     return told.length ? told[Math.max(0, Math.floor(elapsed / (SECONDS * 1000))) % told.length] : null;
   }
   return { SECONDS, LABELS, LINES, pick };

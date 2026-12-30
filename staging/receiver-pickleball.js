@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 214;
+  const RECEIVER_VERSION = 215;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -1414,6 +1414,8 @@
       get pickleballWanted() { return pickleballWanted; },
       get view() { return view; }, get drawn() { return drawn; }, get look() { return look; },
       get starting() { return starting ? starting.phase : null; },
+      // Its pictures are on their way: the match's sounds wait their turn (receiver.js).
+      get busy() { return loading > 0; },
       get weak() { return weak; }, get canvas() { return canvas; },
       // Receiver 109: the canvas plan (cricket's, RallycadeTVGame) and its rate watch.
       get canvasPlan() { return currentPlan(); }, perf,
