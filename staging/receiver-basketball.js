@@ -27,7 +27,7 @@
     if(f.mode!=="horse")return true;
     const h=f.horse;
     return !!h&&Array.isArray(h.letters)&&h.letters.length===2&&h.letters.every(n=>whole(n,0,5))&&whole(h.seat,0,1)&&
-      whole(h.shooter,0,1)&&typeof h.matching==="boolean"&&(h.together===undefined||typeof h.together==="boolean");
+      whole(h.shooter,0,1)&&typeof h.matching==="boolean"&&(h.together===undefined||typeof h.together==="boolean")&&(h.rival===undefined||typeof h.rival==="boolean");
   }
   // The marks of the last picture, for the result's spots. The result itself carries only the score.
   let taken=[], final=null;
@@ -86,9 +86,9 @@
       marks:view.marks.map((_,i)=>marks[i]===undefined?(i===2?"gold":""):marks[i]?(i===2?"yes gold":"yes"):"no"),
       rows:[["POINTS",String(v.points)],[v.gold?"GOLD BALL":"SHOT",String(v.shot)]]});
     if(v.game==="buzzer")return Object.assign(view,{rows:[["HOME",String(v.us)],["AWAY",String(v.them)]],footName:v.warm?"WARM-UP":"SPOT"});
-    const {letters,seat,shooter,matching,call,together}=v.horse, given=n=>word.slice(0,n).split("").join("·")||"–";
-    // Two at one phone go by number.
-    const [first,second]=together?["PLAYER 1","PLAYER 2"]:["YOU","FRIEND"];
+    const {letters,seat,shooter,matching,call,together,rival}=v.horse, given=n=>word.slice(0,n).split("").join("·")||"–";
+    // Two at one phone go by number, and the computer by its own name.
+    const [first,second]=together?["PLAYER 1","PLAYER 2"]:["YOU",rival?"COMPUTER":"FRIEND"];
     return Object.assign(view,{turn:shooter,rows:[[first,given(letters[seat])],[second,given(letters[1-seat])]],
       footName:matching?"MATCH IT":"SHOT",foot:view.foot+(calls[call]?" · "+calls[call].toUpperCase():"")});
   }
@@ -111,7 +111,7 @@
         if(mode==="contest")return {eyebrow:"THREE-POINT CONTEST",title:points+(points===1?" point":" points"),won:score===games.contest.shots,spots:perSpot()};
         if(mode==="buzzer")return {eyebrow:"BUZZER BEATER",title:points?"It counts!":"No good",won:points>0,spots:[]};
         const mine=horse.letters[horse.seat], theirs=horse.letters[1-horse.seat];
-        const names=horse.together?["Player 1 wins","Player 2 wins"]:["You win","Your friend wins"];
+        const names=horse.together?["Player 1 wins","Player 2 wins"]:["You win",horse.rival?"Computer wins":"Your friend wins"];
         return {eyebrow:"H-O-R-S-E",title:mine===theirs?"All square":names[mine<theirs?0:1],won:horse.together?mine!==theirs:mine<theirs,spots:[]};
       }
       const score=(r&&r.score)||0, whole=taken.length===15&&taken.filter(Boolean).length===score;
