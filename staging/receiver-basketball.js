@@ -17,7 +17,7 @@
   const whole=(v,low,high)=>Number.isInteger(v)&&v>=low&&v<=high;
   const id=v=>typeof v==="string"&&/^[a-z]{1,16}$/.test(v);
   function decodeGame(f){
-    const g=Object.hasOwn(games,f.mode)?games[f.mode]:null;
+    const g=Object.prototype.hasOwnProperty.call(games,f.mode)?games[f.mode]:null;
     if(!g||!whole(f.spot,0,4)||!whole(f.index,0,g.shots-1)||!whole(f.score,0,g.shots)||!whole(f.points,0,g.points)||
       (f.clock!==undefined&&!(Number.isFinite(f.clock)&&f.clock>=0&&f.clock<=60))||
       (f.mode==="buzzer"&&!(whole(f.us,0,199)&&whole(f.them,0,199)))||

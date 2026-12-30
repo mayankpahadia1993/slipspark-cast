@@ -67,7 +67,9 @@
       ash:{paint:"#8b94a4",deep:"rgba(58,70,88,.62)",bleach:"rgba(228,222,210,.6)"}
     }
   };
-  const named=(kind,id,fallback)=>Object.hasOwn(looks[kind],id||"")?id:fallback;
+  // Chromecasts run Chrome 90, which has no Object.hasOwn (CastReceiverTests/receiver-old-browser.test.cjs).
+  const own=(o,key)=>Object.prototype.hasOwnProperty.call(o,key);
+  const named=(kind,id,fallback)=>own(looks[kind],id||"")?id:fallback;
 
   // Lit, pebbled leather. Project the grooves onto the sphere before rotating it for backspin.
   function leather(canvas, phase, look=looks.ball.classic) {
