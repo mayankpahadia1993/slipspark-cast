@@ -1,20 +1,28 @@
 {
   "environment": "staging",
-  "commit": "6b30dacb2931f995f86e7c602ac60438ee54343f",
-  "subject": "Stage the Basketball fix for Chrome 90 Chromecasts from #1667 over receiver 211",
-  "receiverTree": "5eb925eb7d836311bf814a5ef7ee590fca313db6",
-  "revision": 212,
-  "deployedAt": "2026-12-30T19:45:05Z",
+  "commit": "bcb512aeb8ea6192323fd061779a037643420a51",
+  "subject": "Stage the faster Basketball court from #1667 over receiver 212",
+  "receiverTree": "8eda3627a0736eb96a603596c53f9808b1108490",
+  "revision": 214,
+  "deployedAt": "2026-12-30T21:31:35Z",
   "previous": {
-    "tree": "4eb7b7ea42c038385965540d752bbd955dcc4245",
+    "tree": "5eb925eb7d836311bf814a5ef7ee590fca313db6",
     "changed": [
       "index.html",
       "receiver-basketball-court.js",
-      "receiver-basketball.js",
       "receiver-pickleball.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "4eb7b7ea42c038385965540d752bbd955dcc4245",
+      "changed": [
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js",
+        "receiver-pickleball.js"
+      ]
+    },
     {
       "tree": "0cf61857e4649694450557b504f818e9dc103946",
       "changed": [
@@ -46,20 +54,6 @@
         "receiver-boxing-core.js",
         "receiver-pickleball.js",
         "receiver-tv-game.js"
-      ]
-    },
-    {
-      "tree": "524ed842ee3c186cb4b66437efa639d29bb35db7",
-      "changed": [
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-pickleball.js",
-        "receiver-tv-game.js",
-        "receiver.js"
       ]
     }
   ]

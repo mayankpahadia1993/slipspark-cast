@@ -109,7 +109,9 @@
     }};
   }
   function court(canvas, photo, makeCanvas) {
-    const g=canvas.getContext("2d"), textures=new Map();
+    const screen=canvas.getContext("2d"), textures=new Map();
+    // What is drawn on: the screen, or the picture kept of what stands still (`hall`).
+    let g=screen, kept=null, keptOf="", keptAt=0, last="", lastAt=0;
     const surface=makeCanvas || ((n)=>{ const t=document.createElement("canvas"); t.width=t.height=n; return t; });
     function texture(look,step) {
       const key=look+step;
@@ -128,97 +130,145 @@
     }
     const line=(a,b,c,w)=>path([a,b],null,c,w,false);
     const white="#fff";
+    // The boards as each court has them, and its painted key, made once from the photo's floor. Stain and paint soak in, so
+    // the grain and the lights still show. Mixed on the screen instead, that slows a Chromecast in every picture.
+    const from=Math.floor((photo.height||0)*.6), boards=new Map();
+    function floorOf(name) {
+      if(!boards.has(name)) {
+        const wood=looks.court[name], W=photo.width, H=photo.height-from;
+        const strip=(source,top,washes)=>{
+          const t=surface(1);t.width=W;t.height=H;
+          const pen=t.getContext("2d");pen.drawImage(source,0,top,W,H,0,0,W,H);
+          for(const [color,soaks] of washes)if(color){pen.globalCompositeOperation=soaks?"multiply":"source-over";pen.fillStyle=color;pen.fillRect(0,0,W,H);}
+          return t;
+        };
+        // Pale boards: multiplying only darkens, so these are washed over with the pale of the wood itself.
+        const plain=wood.bleach||wood.floor ? strip(photo,from,[[wood.bleach],[wood.floor,true]]) : null;
+        boards.set(name,{plain,key:strip(plain||photo,plain?0:from,[[wood.paint,true],[wood.deep]])});
+      }
+      return boards.get(name);
+    }
+    function begin(pen) {
+      g=pen;
+      g.setTransform(canvas.height/900,0,0,canvas.height/900,0,0);
+      g.lineJoin="round";g.lineCap="round";
+    }
     function draw(f) {
       const h=900, w=h*canvas.width/canvas.height;
-      g.setTransform(canvas.height/h,0,0,canvas.height/h,0,0);
-      g.lineJoin="round";g.lineCap="round";
+      begin(screen);
       const {angle,s,c,range,eye,dist,center,horizon,P}=view(f,w), lift=f.lift||0;
       const look=f.look||{}, leatherOf=gold=>gold?"gold":named("ball",look.ball,"classic");
-      const cord=looks.net[named("net",look.net,"white")], wood=looks.court[named("court",look.court,"teal")];
+      const cord=looks.net[named("net",look.net,"white")], wood=named("court",look.court,"teal"), over=f.clock===0;
       // The background has spare room on each side for the panning spectators.
       const pw=Math.max(w*1.19,h*2.55), ph=h*1.18, px=(w-pw)*(.5+.315*s), py=horizon-615;
-      g.drawImage(photo,px,py,pw,ph);
       const floor=(x,z)=>P(x,0,z);
       const ring=(x,z,r,y=0,start=0,arc=tau)=>Array.from({length:65},(_,i)=>{
         const a=start+arc*i/64;return P(x+r*Math.cos(a),y,z+r*Math.sin(a));
       });
       const box=(x,z,X,Z,fill,stroke,width)=>path([floor(x,z),floor(X,z),floor(X,Z),floor(x,Z)],fill,stroke,width);
-      const paint="#fff8e6d9";
-      g.save(); g.beginPath();g.rect(0,horizon+70,w,h);g.clip();
-      // Stain and paint soak in: the boards, their grain and the lights in them still show.
-      const soak=(draw,color)=>{g.globalCompositeOperation="multiply";draw(color);g.globalCompositeOperation="source-over";};
-      // Pale boards: multiplying only darkens, so these are washed over with the pale of the wood itself.
-      if(wood.bleach){g.fillStyle=wood.bleach;g.fillRect(0,horizon+70,w,h);}
-      if(wood.floor)soak(color=>{g.fillStyle=color;g.fillRect(0,horizon+70,w,h);},wood.floor);
-      box(-7.5,-1.575,7.5,11,null,paint,5);
-      soak(color=>box(-2.45,-1.575,2.45,4.225,color),wood.paint);
-      box(-2.45,-1.575,2.45,4.225,wood.deep,paint,6);
-      path(ring(0,4.225,1.8),null,paint,5);
-      path(ring(0,0,1.25,0,0,Math.PI),null,paint,5,false);
-      for(const k of [-1,1]) {
-        line(floor(k*1.25,0),floor(k*1.25,-.38),paint,5);
-        for(const z of [.2,1.13,2.02,2.98])line(floor(k*2.45,z),floor(k*2.65,z),paint,5);
-      }
-      path(ring(0,0,6.75,0,.211,Math.PI-.422),null,paint,8,false);
-      for(const k of [-1,1])line(floor(k*6.6,-1.575),floor(k*6.6,1.415),paint,8);
-      g.restore();
-      // The basket, in metres: padded base, boom, tempered glass in its frame and the clock on top.
-      // Every solid face turns away or toward the eye by itself, and is lit from the hall's roof.
-      const cam=[s*dist,eye,c*dist], shine=(rgb,k)=>`rgb(${rgb.map(v=>Math.max(0,Math.min(255,Math.round(v*k)))).join()})`;
-      function solid(q,rgb,{flip=1,fade=.3}={}) {
-        for(const face of [[0,1,2,3],[7,6,5,4],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]]) {
-          const [A,B,,D]=face.map(i=>q[i]), u=B.map((v,i)=>v-A[i]), v=D.map((t,i)=>t-A[i]);
-          const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]], len=Math.hypot(...n)||1;
-          const to=cam.map((v,i)=>v-A[i]);
-          if(n[0]*to[0]+n[1]*to[1]+n[2]*to[2]<=0)continue;
-          const k=.62+.42*n[1]/len+.22*n[2]/len+.10*n[0]/len;
-          const pts=face.map(i=>P(q[i][0],q[i][1]*flip,q[i][2])), ys=pts.map(p=>p[1]), top=Math.min(...ys), low=Math.max(...ys);
-          const tone=g.createLinearGradient(0,top,0,Math.max(low,top+1));
-          tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));
-          path(pts,tone,tone,1);
-        }
-      }
-      // A straight beam along the court's middle: from one end [y,z] to the other, so wide and so deep.
-      const beam=([y,z],[Y,Z],wide,deep,x=0,X=x)=>{
-        const L=Math.hypot(Y-y,Z-z)||1, dy=(Z-z)/L*deep/2, dz=-(Y-y)/L*deep/2, r=wide/2;
-        return [[x-r,y-dy,z-dz],[x+r,y-dy,z-dz],[x+r,y+dy,z+dz],[x-r,y+dy,z+dz],
-          [X-r,Y-dy,Z-dz],[X+r,Y-dy,Z-dz],[X+r,Y+dy,Z+dz],[X-r,Y+dy,Z+dz]];
-      };
-      const block=(x,y,z,X,Y,Z)=>[[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z],[x,y,z],[X,y,z],[X,Y,z],[x,Y,z]];
+      const paint="#fff8e6d9", K=P(0,3.4,-.41)[2];
+      const shine=(rgb,k)=>`rgb(${rgb.map(v=>Math.max(0,Math.min(255,Math.round(v*k)))).join()})`;
       const face=(x,y,X,Y,z,fill,stroke,width=2)=>path([P(x,y,z),P(X,y,z),P(X,Y,z),P(x,Y,z)],fill,stroke,width);
-      const pad=[34,54,78], steel=[150,166,176];
-      const base=[[-.5,0,-1.84],[.5,0,-1.84],[.4,1.5,-2.1],[-.4,1.5,-2.1],[-.5,0,-3.4],[.5,0,-3.4],[.4,1.5,-3.2],[-.4,1.5,-3.2]];
-      const ground=P(0,0,-2.6);
-      g.fillStyle="#120d0a8c";g.beginPath();g.ellipse(ground[0],ground[1],ground[2]*(.82+Math.abs(s)*.55),ground[2]*.13,0,0,tau);g.fill();
-      // The polished boards give a little of the base back.
-      g.save();g.globalAlpha=.13;solid(base.map(([x,y,z])=>[x,y*.62,z]),pad,{flip:-1,fade:.85});g.restore();
-      solid(base,pad,{fade:.42});
-      const near=(x,y,z)=>P(x,y,z), seam=(a,b)=>line(a,b,"#0a162499",2);
-      if(c>0)for(const y of [.5,1])seam(near(-.5+.0667*y,y,-1.84-.1733*y),near(.5-.0667*y,y,-1.84-.1733*y));
-      if(c>0)path([near(-.462,.58,-1.94),near(.462,.58,-1.94),near(.455,.68,-1.957),near(-.455,.68,-1.957)],"#e2a43e");
-      for(const k of [-1,1])if(k*s>0){
-        const side=(y,z)=>near(k*(.5-.0667*y),y,z);
-        path([side(.58,-1.94),side(.68,-1.957),side(.68,-3.31),side(.58,-3.32)],"#c58a2c");
-        seam(side(.02,-2.6),side(1.49,-2.63));
+      // Everything behind the balls and the net: the hall, the floor, the basket and the racks at the other spots. None of it
+      // moves unless the view does.
+      function hall() {
+        g.drawImage(photo,px,py,pw,ph);
+        g.save(); g.beginPath();g.rect(0,horizon+70,w,h);g.clip();
+        const {plain,key}=floorOf(wood), top=py+ph*from/photo.height;
+        if(plain)g.drawImage(plain,px,top,pw,py+ph-top);
+        box(-7.5,-1.575,7.5,11,null,paint,5);
+        g.save();box(-2.45,-1.575,2.45,4.225);g.clip();g.drawImage(key,px,top,pw,py+ph-top);g.restore();
+        box(-2.45,-1.575,2.45,4.225,null,paint,6);
+        path(ring(0,4.225,1.8),null,paint,5);
+        path(ring(0,0,1.25,0,0,Math.PI),null,paint,5,false);
+        for(const k of [-1,1]) {
+          line(floor(k*1.25,0),floor(k*1.25,-.38),paint,5);
+          for(const z of [.2,1.13,2.02,2.98])line(floor(k*2.45,z),floor(k*2.65,z),paint,5);
+        }
+        path(ring(0,0,6.75,0,.211,Math.PI-.422),null,paint,8,false);
+        for(const k of [-1,1])line(floor(k*6.6,-1.575),floor(k*6.6,1.415),paint,8);
+        g.restore();
+        // The basket, in metres: padded base, boom, tempered glass in its frame and the clock on top.
+        // Every solid face turns away or toward the eye by itself, and is lit from the hall's roof.
+        const cam=[s*dist,eye,c*dist];
+        function solid(q,rgb,{flip=1,fade=.3}={}) {
+          for(const face of [[0,1,2,3],[7,6,5,4],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]]) {
+            const [A,B,,D]=face.map(i=>q[i]), u=B.map((v,i)=>v-A[i]), v=D.map((t,i)=>t-A[i]);
+            const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]], len=Math.hypot(...n)||1;
+            const to=cam.map((v,i)=>v-A[i]);
+            if(n[0]*to[0]+n[1]*to[1]+n[2]*to[2]<=0)continue;
+            const k=.62+.42*n[1]/len+.22*n[2]/len+.10*n[0]/len;
+            const pts=face.map(i=>P(q[i][0],q[i][1]*flip,q[i][2])), ys=pts.map(p=>p[1]), top=Math.min(...ys), low=Math.max(...ys);
+            // A thin brace is one tone: shaded, each of its faces costs a TV as much as the whole base.
+            const tone=fade>.15?g.createLinearGradient(0,top,0,Math.max(low,top+1)):shine(rgb,k*(1-fade*.275));
+            if(fade>.15){tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));}
+            path(pts,tone,tone,1);
+          }
+        }
+        // A straight beam along the court's middle: from one end [y,z] to the other, so wide and so deep.
+        const beam=([y,z],[Y,Z],wide,deep,x=0,X=x)=>{
+          const L=Math.hypot(Y-y,Z-z)||1, dy=(Z-z)/L*deep/2, dz=-(Y-y)/L*deep/2, r=wide/2;
+          return [[x-r,y-dy,z-dz],[x+r,y-dy,z-dz],[x+r,y+dy,z+dz],[x-r,y+dy,z+dz],
+            [X-r,Y-dy,Z-dz],[X+r,Y-dy,Z-dz],[X+r,Y+dy,Z+dz],[X-r,Y+dy,Z+dz]];
+        };
+        const block=(x,y,z,X,Y,Z)=>[[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z],[x,y,z],[X,y,z],[X,Y,z],[x,Y,z]];
+        const pad=[34,54,78], steel=[150,166,176];
+        const base=[[-.5,0,-1.84],[.5,0,-1.84],[.4,1.5,-2.1],[-.4,1.5,-2.1],[-.5,0,-3.4],[.5,0,-3.4],[.4,1.5,-3.2],[-.4,1.5,-3.2]];
+        const ground=P(0,0,-2.6);
+        g.fillStyle="#120d0a8c";g.beginPath();g.ellipse(ground[0],ground[1],ground[2]*(.82+Math.abs(s)*.55),ground[2]*.13,0,0,tau);g.fill();
+        // The polished boards give a little of the base back.
+        g.save();g.globalAlpha=.13;solid(base.map(([x,y,z])=>[x,y*.62,z]),pad,{flip:-1,fade:.85});g.restore();
+        solid(base,pad,{fade:.42});
+        const near=(x,y,z)=>P(x,y,z), seam=(a,b)=>line(a,b,"#0a162499",2);
+        if(c>0)for(const y of [.5,1])seam(near(-.5+.0667*y,y,-1.84-.1733*y),near(.5-.0667*y,y,-1.84-.1733*y));
+        if(c>0)path([near(-.462,.58,-1.94),near(.462,.58,-1.94),near(.455,.68,-1.957),near(-.455,.68,-1.957)],"#e2a43e");
+        for(const k of [-1,1])if(k*s>0){
+          const side=(y,z)=>near(k*(.5-.0667*y),y,z);
+          path([side(.58,-1.94),side(.68,-1.957),side(.68,-3.31),side(.58,-3.32)],"#c58a2c");
+          seam(side(.02,-2.6),side(1.49,-2.63));
+        }
+        solid(beam([1.42,-2.86],[3.3,-2.28],.3,.34),pad,{fade:.35});
+        solid(beam([1.5,-2.35],[3.02,-1.02],.12,.12),steel,{fade:.2});
+        solid(beam([3.42,-2.5],[3.42,-.5],.17,.2),steel,{fade:.2});
+        for(const k of [-1,1]){
+          solid(beam([3.4,-1.5],[3.02,-.47],.045,.045,0,k*.66),steel,{fade:.1});
+          solid(beam([3.44,-1.5],[3.86,-.47],.04,.04,0,k*.66),steel,{fade:.1});
+        }
+        // The clock over the glass. It reads the game's own seconds and is dark when none is kept.
+        solid(beam([3.5,-.62],[4.2,-.62],.07,.05),steel,{fade:.1});
+        solid(block(-.33,4.1,-.72,.33,4.5,-.56),[26,31,40],{fade:.15});
+        face(-.31,4.125,.31,4.475,-.555,"#07090d",over?"#ff3a24":"#3a4350",over?4:2);
+        // Glass: a cool sheet with the roof lights sliding over it as the shooter walks.
+        const glass=[P(-.915,2.9,-.41),P(.915,2.9,-.41),P(.915,3.97,-.41),P(-.915,3.97,-.41)];
+        const sheen=g.createLinearGradient(glass[3][0],glass[3][1],glass[1][0],glass[1][1]), slide=.12*s;
+        for(const [stop,color] of [[0,"#cfe6f238"],[.26+slide,"#ffffff10"],[.34+slide,"#ffffff52"],[.42+slide,"#ffffff17"],[.5+slide,"#ffffff3d"],[.56+slide,"#ffffff0d"],[1,"#8fb6cc2e"]])
+          sheen.addColorStop(stop,color);
+        path(glass,sheen,"#59656e",.052*K);
+        path(glass,null,"#dfe5e8",.03*K);
+        face(-.852,2.976,.852,3.917,-.405,null,"#ffffffe8",.045*K);
+        face(-.295,3.05,.295,3.50,-.402,null,white,.05*K);
+        // The end of a period: red strips just inside the frame. A ball that left in time still counts.
+        if(over)for(const [r,color] of [[.2,"#ff20102e"],[.1,"#ff301c70"],[.036,"#ff6a50"]])face(-.88,2.94,.88,3.935,-.4,null,color,r*K);
+        solid(block(-.94,2.85,-.44,.94,2.93,-.375),[24,72,82],{fade:.2});
+        for(const k of [-1,1])solid(block(k<0?-.945:.895,2.93,-.44,k<0?-.895:.945,3.27,-.375),[24,72,82],{fade:.2});
+        // The ring's back plate and the arms that carry it.
+        const iron=[232,74,22];
+        solid(block(-.115,2.99,-.41,.115,3.12,-.375),iron,{fade:.25});
+        solid([[-.17,3.03,-.17],[.17,3.03,-.17],[.17,3.052,-.17],[-.17,3.052,-.17],[-.1,3,-.375],[.1,3,-.375],[.1,3.052,-.375],[-.1,3.052,-.375]],iron,{fade:.25});
+        racks.forEach(one=>rack(...one));
+        if(aside)rack(f.spot,f.rack);
       }
-      solid(beam([1.42,-2.86],[3.3,-2.28],.3,.34),pad,{fade:.35});
-      solid(beam([1.5,-2.35],[3.02,-1.02],.12,.12),steel,{fade:.2});
-      solid(beam([3.42,-2.5],[3.42,-.5],.17,.2),steel,{fade:.2});
-      for(const k of [-1,1]){
-        solid(beam([3.4,-1.5],[3.02,-.47],.045,.045,0,k*.66),steel,{fade:.1});
-        solid(beam([3.44,-1.5],[3.86,-.47],.04,.04,0,k*.66),steel,{fade:.1});
-      }
-      // The clock over the glass. It reads the game's own seconds and is dark when none is kept.
-      const K=P(0,3.4,-.41)[2];
-      solid(beam([3.5,-.62],[4.2,-.62],.07,.05),steel,{fade:.1});
-      solid(block(-.33,4.1,-.72,.33,4.5,-.56),[26,31,40],{fade:.15});
-      const over=f.clock===0;
-      face(-.31,4.125,.31,4.475,-.555,"#07090d",over?"#ff3a24":"#3a4350",over?4:2);
-      if(f.clock!==undefined){
+      // The clock's figures, which change ten times a second at the end.
+      function digitsLit() {
         const text=reading(f.clock), high=.125, wide=.115, gap=.05, dots=text.includes(".")?1:0;
         const total=(text.length-dots)*(wide+gap)-gap+dots*gap;
         let x=-total/2;
         const lit=(draw)=>{for(const [r,color] of [[.05,"#ff2d1a38"],[.026,over||f.clock<=5?"#ff4b32":"#ffb234"]])draw(r*K,color);};
+        // From the corners the top of the glass's frame stands in front of the figures, so they end where it begins.
+        const [ax,ay]=P(-.915,3.97,-.41), [bx,by]=P(.915,3.97,-.41), long=Math.hypot(bx-ax,by-ay)||1, [ux,uy]=[(bx-ax)/long,(by-ay)/long], rim=.026*K;
+        g.save();g.beginPath();
+        for(const [along,up] of [[-900,rim],[900,rim],[900,900],[-900,900]])g.lineTo(ax+ux*along+uy*up,ay+uy*along-ux*up);
+        g.clip();
         for(const ch of text){
           if(ch==="."){const p=P(x+gap*.1,4.175,-.553);lit((r,color)=>{g.fillStyle=color;g.beginPath();g.arc(p[0],p[1],r*.62,0,tau);g.fill();});x+=gap;continue;}
           for(const k of digits[+ch]){
@@ -227,24 +277,8 @@
           }
           x+=wide+gap;
         }
+        g.restore();
       }
-      // Glass: a cool sheet with the roof lights sliding over it as the shooter walks.
-      const glass=[P(-.915,2.9,-.41),P(.915,2.9,-.41),P(.915,3.97,-.41),P(-.915,3.97,-.41)];
-      const sheen=g.createLinearGradient(glass[3][0],glass[3][1],glass[1][0],glass[1][1]), slide=.12*s;
-      for(const [stop,color] of [[0,"#cfe6f238"],[.26+slide,"#ffffff10"],[.34+slide,"#ffffff52"],[.42+slide,"#ffffff17"],[.5+slide,"#ffffff3d"],[.56+slide,"#ffffff0d"],[1,"#8fb6cc2e"]])
-        sheen.addColorStop(stop,color);
-      path(glass,sheen,"#59656e",.052*K);
-      path(glass,null,"#dfe5e8",.03*K);
-      face(-.852,2.976,.852,3.917,-.405,null,"#ffffffe8",.045*K);
-      face(-.295,3.05,.295,3.50,-.402,null,white,.05*K);
-      // The end of a period: red strips just inside the frame. A ball that left in time still counts.
-      if(over)for(const [r,color] of [[.2,"#ff20102e"],[.1,"#ff301c70"],[.036,"#ff6a50"]])face(-.88,2.94,.88,3.935,-.4,null,color,r*K);
-      solid(block(-.94,2.85,-.44,.94,2.93,-.375),[24,72,82],{fade:.2});
-      for(const k of [-1,1])solid(block(k<0?-.945:.895,2.93,-.44,k<0?-.895:.945,3.27,-.375),[24,72,82],{fade:.2});
-      // The ring's back plate and the arms that carry it.
-      const iron=[232,74,22];
-      solid(block(-.115,2.99,-.41,.115,3.12,-.375),iron,{fade:.25});
-      solid([[-.17,3.03,-.17],[.17,3.03,-.17],[.17,3.052,-.17],[-.17,3.052,-.17],[-.1,3,-.375],[.1,3,-.375],[.1,3.052,-.375],[-.1,3.052,-.375]],iron,{fade:.25});
       function rim(front) {
         const start=(front?0:Math.PI)-angle;
         for(const [y,width,color] of [[3.041,.043,"#6b1f0c"],[3.05,.032,"#f4490f"],[3.06,.011,"#ffb27a"]])
@@ -311,13 +345,29 @@
       }
       const racks=f.rack?[0,1,2,3,4].filter(k=>k!==f.spot).map(k=>[k,k<f.spot?[]:[0,0,1]]):[];
       // Far ones first, so a near rack stands in front.
-      racks.sort(([a],[b])=>Math.cos(angles[a]-angle)-Math.cos(angles[b]-angle)).forEach(one=>rack(...one));
+      racks.sort(([a],[b])=>Math.cos(angles[a]-angle)-Math.cos(angles[b]-angle));
+      // The rack at this spot stands in front of a ball that bounces away, and otherwise with the rest.
+      const aside=f.rack && !old;
+      // Drawn once and kept while the view stands still, which it does but for a raised ball and the walk. A page that slept may
+      // have lost what it kept, so that is made again after a pause and every few seconds.
+      const now=Date.now(), of=[canvas.width,canvas.height,angle,lift,range,wood,over,f.clock!==undefined,f.rack?[f.spot,f.rack,aside?1:0,leatherOf()]:""].join();
+      if(of!==last || now-lastAt>500)hall();
+      else {
+        if(keptOf!==of || now-keptAt>4000) {
+          kept=kept||surface(1);
+          if(kept.width!==canvas.width || kept.height!==canvas.height){kept.width=canvas.width;kept.height=canvas.height;}
+          begin(kept.getContext("2d"));hall();begin(screen);keptOf=of;keptAt=now;
+        }
+        g.setTransform(1,0,0,1,0,0);g.drawImage(kept,0,0);begin(screen);
+      }
+      last=of;lastAt=now;
+      if(f.clock!==undefined)digitsLit();
       old?.shadow();if(show && f.spin)held.shadow();
       if(old && lz<0)old.picture();
       if(show && bz<-.23)held.picture();
       net(false);rim(false);if(show && inNet && bz>=-.23)held.picture(); net(true);rim(true);
       if(old && lz>=0)old.picture();
-      if(f.rack)rack(f.spot,f.rack);
+      if(f.rack && !aside)rack(f.spot,f.rack);
       if(show && !inNet && bz>=-.23)held.picture();
     }
     return {draw};
