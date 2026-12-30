@@ -1,25 +1,37 @@
 {
   "environment": "staging",
-  "commit": "71409656f9f09d7beeb03eb7b383b43b5e645fcc",
-  "subject": "Receiver 204: Boxing's score display no longer freezes a Chromecast",
-  "receiverTree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
-  "revision": 204,
-  "deployedAt": "2026-12-30T07:51:40Z",
+  "commit": "acab5ed9c9ac6019913d54268608eac2e1bf4fa7",
+  "subject": "Stage receiver 205 for the registered Basketball shots and shared screens",
+  "receiverTree": "b89a3dcae012371a86155dca5b1b3d68a9fcf19c",
+  "revision": 205,
+  "deployedAt": "2026-12-30T07:58:08Z",
   "previous": {
-    "tree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
+    "tree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
     "changed": [
       "index.html",
-      "receiver-boxing.js",
-      "receiver-pickleball.js",
-      "receiver-scene-core.js",
-      "receiver-scene.js"
+      "receiver-basketball-court.js",
+      "receiver-basketball.js"
     ]
   },
   "earlier": [
     {
+      "tree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
+      "changed": [
+        "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js",
+        "receiver-boxing.js",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js"
+      ]
+    },
+    {
       "tree": "3cac454decc542a5c9a799ea304e4be9abbc244e",
       "changed": [
         "index.html",
+        "receiver-basketball-court.js",
+        "receiver-basketball.js",
         "receiver-boxing.js",
         "receiver-pickleball.js",
         "receiver-scene-core.js",
@@ -86,54 +98,6 @@
         "receiver-pickleball.js",
         "receiver-scene-core.js",
         "receiver-scene.js",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "0ec198bb3eb2a364a87842345d80abfe065fc9f8",
-      "changed": [
-        "basketball/arena.webp",
-        "batting-v2/moment-WalkOutBackA-print.webp",
-        "batting-v2/moment-WalkOutBackB-print.webp",
-        "batting-v2/moment-celebrate-aeroplane-off-print.webp",
-        "batting-v2/moment-celebrate-aeroplane-on-print.webp",
-        "batting-v2/moment-celebrate-air-guitar-off-print.webp",
-        "batting-v2/moment-celebrate-air-guitar-on-print.webp",
-        "batting-v2/moment-celebrate-batRaise-print.webp",
-        "batting-v2/moment-celebrate-bhangra-off-print.webp",
-        "batting-v2/moment-celebrate-bhangra-on-print.webp",
-        "batting-v2/moment-celebrate-bow-off-print.webp",
-        "batting-v2/moment-celebrate-bow-on-print.webp",
-        "batting-v2/moment-celebrate-crest-kiss-off-print.webp",
-        "batting-v2/moment-celebrate-crest-kiss-on-print.webp",
-        "batting-v2/moment-celebrate-fistPump-print.webp",
-        "batting-v2/moment-celebrate-hear-them-off-print.webp",
-        "batting-v2/moment-celebrate-hear-them-on-print.webp",
-        "batting-v2/moment-celebrate-helmetOff-print.webp",
-        "batting-v2/moment-celebrate-key-print.webp",
-        "batting-v2/moment-celebrate-knee-slide-off-print.webp",
-        "batting-v2/moment-celebrate-knee-slide-on-print.webp",
-        "batting-v2/moment-celebrate-mic-drop-off-print.webp",
-        "batting-v2/moment-celebrate-mic-drop-on-print.webp",
-        "batting-v2/moment-celebrate-propeller-off-print.webp",
-        "batting-v2/moment-celebrate-propeller-on-print.webp",
-        "batting-v2/moment-celebrate-supernova-off-print.webp",
-        "batting-v2/moment-celebrate-supernova-on-print.webp",
-        "batting-v2/moment-celebrate-sweet-spot-off-print.webp",
-        "batting-v2/moment-celebrate-sweet-spot-on-print.webp",
-        "boxing/BoxingBag-0.webp",
-        "boxing/manifest.json",
-        "boxing/small/BoxingBag-0.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js",
         "receiver.js"
       ]
     }

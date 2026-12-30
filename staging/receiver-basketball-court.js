@@ -1,4 +1,5 @@
 /* The same court for the phone, receiver and review captures. World units are metres.
+   It draws the hall and the balls only. Scores, words and buttons belong to the host.
    The basket stays fixed. Both the view and the release move around it. */
 (function (root) {
   "use strict";
@@ -75,47 +76,7 @@
       if(edge){g.strokeStyle=edge;g.lineWidth=width;g.stroke();}
     }
     const line=(a,b,c,w)=>path([a,b],null,c,w,false);
-    function pill(x,y,w,h,r,fill,stroke) {
-      g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r);
-      g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();
-      g.fillStyle=fill; g.fill();
-      if(stroke){g.strokeStyle=stroke; g.lineWidth=1.6; g.stroke();}
-    }
-    function label(s,x,y,size,fill,align="left",weight=800) {
-      g.font=weight+" "+size+'px -apple-system, BlinkMacSystemFont, "Arial", sans-serif';
-      g.textAlign=align; g.textBaseline="middle"; g.fillStyle=fill; g.fillText(s,x,y);
-    }
-    const ink="rgba(6,35,35,.94)", cream="#fff9e7", gold="#ffcf69", white="#fff", outline="#ffffff44";
-    function hud(f,w,h) {
-      const left=Math.max(32,(f.inset||0)+22), top=31;
-      pill(left,top,326,96,27,ink,outline);
-      label("MADE",left+28,top+28,21,gold);
-      label(String(f.score),left+28,top+65,43,cream);
-      line([left+121,top+20],[left+121,top+76],outline,2);
-      label("SHOT",left+153,top+28,21,gold);
-      label(Math.min(f.index+1,15)+" / 15",left+153,top+65,39,cream);
-      const l=left, b=h-116;
-      pill(l,b,376,86,24,ink,outline);
-      label(spots[f.spot],l+24,b+44,32,cream);
-      for(let i=0;i<3;i++) {
-        const result=f.hits?.[f.spot*3+i], current=i===f.index%3;
-        const cx=l+266+i*36;
-        pill(cx-11,b+32,22,22,11,result===true?"#77e1ad":result===false?"#fa8869":current?gold:"#ffffff17",current?gold:"#ffffff66");
-        if (result===false) line([cx-4,b+39],[cx+4,b+47],ink,3);
-      }
-      if(f.message) {
-        const size=f.message.length>25 ? 28:36;
-        g.font='800 '+size+'px -apple-system, BlinkMacSystemFont, Arial, sans-serif';
-        const width=g.measureText(f.message).width+62;
-        const x=w-left-width;
-        pill(x,b+6,width,74,30,ink,outline);
-        label(f.message,x+width/2,b+44,size,f.good?gold:cream,"center");
-      }
-      if(f.pauseIcon) {
-        pill(w-left-82,top,82,82,41,ink,outline);
-        for (const x of [w-left-54,w-left-36]) pill(x,top+24,9,34,4,cream);
-      }
-    }
+    const white="#fff";
     function draw(f) {
       const h=900, w=h*canvas.width/canvas.height;
       g.setTransform(canvas.height/h,0,0,canvas.height/h,0,0);
@@ -190,18 +151,29 @@
         g.strokeStyle=front?"#39404799":"#33405466";g.lineWidth=front?2.8:2.3;g.stroke();
         g.strokeStyle=front?"#fffef4":"#c2d3dc";g.lineWidth=front?1.74:1.22;g.stroke();
       }
-      const b=f.ball||[0,1.20,6.68], [X,Y,K]=P(b[0]*c+b[2]*s,b[1],b[2]*c-b[0]*s);
-      const picture=()=>!f.hideBall && ball(X,Y,K*.12,f.spin||0);
-      const inNet=b[2]<.23 && Math.abs(b[0])<.24 && b[1]<3.17 && b[1]>2.36;
-      if(b[2]<-.23) picture();
-      net(false);rim(false);if(inNet && b[2]>=-.23)picture(); net(true);rim(true);
-      if(!inNet && b[2]>=-.23)picture();
-      if(!f.noHUD)hud(f,w,h);
-      if(f.paused || f.done){
-        g.fillStyle="rgba(6,25,30,.7)";g.fillRect(0,0,w,h);
-        label(f.done?"Baskets made":"Paused",center,h*.45,44,gold,"center");
-        label(f.score+" / 15",center,h*.56,84,cream,"center");
+      // A ball is lit from above, so it needs its shadow on the boards to look off them.
+      function place([x,y,z],spin,alpha=1) {
+        const wx=x*c+z*s, wz=z*c-x*s, [X,Y,K]=P(wx,y,wz);
+        return {x,y,z,
+          shadow(){
+            const [fx,fy,k]=P(wx,0,wz), up=Math.max(0,y-.12);
+            if(fy<horizon+70 || k>640)return;
+            g.save();g.globalAlpha=alpha*.46/(1+1.5*up);g.fillStyle="#140d08";g.beginPath();
+            g.ellipse(fx,fy,k*(.115+.05*up),k*(.115+.05*up)*Math.min(.45,eye/Math.max(1,dist-z)*1.05),0,0,tau);
+            g.fill();g.restore();
+          },
+          picture(){g.save();g.globalAlpha=alpha;ball(X,Y,K*.12,spin);g.restore();}};
       }
+      const held=place(f.ball||[0,1.20,6.68],f.spin||0), {x:bx,y:by,z:bz}=held;
+      const [lx,ly,lz,left]=f.loose||[], old=left>0 && dist-lz>.6 ? place([lx,ly,lz],.31*lz+.4*lx,left) : null;
+      const inNet=bz<.23 && Math.abs(bx)<.24 && by<3.17 && by>2.36;
+      const show=!f.hideBall;
+      old?.shadow();if(show && f.spin)held.shadow();
+      if(old && lz<0)old.picture();
+      if(show && bz<-.23)held.picture();
+      net(false);rim(false);if(show && inNet && bz>=-.23)held.picture(); net(true);rim(true);
+      if(old && lz>=0)old.picture();
+      if(show && !inNet && bz>=-.23)held.picture();
     }
     return {draw};
   }
