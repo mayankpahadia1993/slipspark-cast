@@ -1679,6 +1679,15 @@
     return out;
   }
 
+  // Whether an attempt at the opening's hidden shot (receiver 166) lets play begin: `pass` 1 is the whole delivery, later
+  // ones the contact and the field's cut again. The first asks for the rate too. A retry looks for the freeze alone
+  // (receiver 204): a Chromecast Ultra drew it with no gap over 84 ms and was sent round again for running at 22, up to
+  // 4.5 s of "Getting the TV ready", though its best is 24-26 and the steady window that follows asks for 25 by itself.
+  const OPENING = Object.freeze({ maxGap: 100, fps: 24, retryFps: 20 });
+  function openingSmooth(pass, gap, fps) {
+    return gap <= OPENING.maxGap && fps >= (pass > 1 ? OPENING.retryFps : OPENING.fps);
+  }
+
   function createSteadyWatch(options) {
     const fps = (options && options.fps) || STEADY.fps;
     const span = (options && options.window) || STEADY.window;
@@ -1971,7 +1980,7 @@
   return {
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
-    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, createDongleWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
+    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, createDongleWatch, STEADY, createSteadyWatch, OPENING, openingSmooth, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
     filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, PACKED_PRINT, readPackedPrint, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES

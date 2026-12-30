@@ -64,8 +64,10 @@
 .bx-fill { transition: transform .12s ease-out; }
 .bx-mine .bx-fill { background: linear-gradient(90deg, var(--teal), var(--lime)); }
 .bx-theirs .bx-fill { background: linear-gradient(270deg, #ff3833, #ff804d); }
-.bx-bar.bx-hit { animation: bx-hit .45s ease-out; }
-@keyframes bx-hit { 0% { box-shadow: inset 0 0 0 1.5px #fff, 0 0 26px rgba(255,255,255,.9); } 100% { box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35), 0 4px 10px rgba(0,0,0,.5); } }
+/* A hit lights the bar (receiver 204): a glow painted once that only fades. Animating the shadow itself had a Chromecast blur
+   it again for every frame of the .45 s, twice a second in a flurry. */
+.bx-health { position: relative; width: 100%; }
+.bx-glow { position: absolute; inset: 0; border-radius: 9px; opacity: 0; will-change: opacity; box-shadow: inset 0 0 0 1.5px #fff, 0 0 26px rgba(255,255,255,.9); }
 .bx-pips { display: flex; gap: 9px; height: 12px; }
 .bx-theirs .bx-pips { flex-direction: row-reverse; }
 .bx-pips i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.4); transition: transform .3s, background .3s; }
@@ -104,8 +106,6 @@
 .bx-timer { width: 100%; height: 9px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.2); }
 .bx-timer i { display: block; width: 100%; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, var(--red), var(--gold)); will-change: transform; }
 .bx-counter .bx-timer i { background: var(--gold); }
-.bx-pop { animation: bx-pop .22s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes bx-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.55); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 .bx-word { font-weight: 900; will-change: transform, opacity; }
 .bx-count { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .bx-count.bx-flank { left: var(--sx); top: var(--sy); padding: 8px 17px 10px; border-radius: 26px; background: rgba(var(--night), .74); border: 3px solid rgba(255,255,255,.4); transform: translate(-50%, -50%); white-space: nowrap; }
@@ -185,6 +185,8 @@
 .bx-result-stats strong { display: block; font-size: clamp(22px, 2.4vw, 48px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .bx-result-stats span { display: block; margin-top: .4vh; font-size: clamp(11px, .9vw, 18px); font-weight: 900; letter-spacing: .1em; color: rgba(255,255,255,.62); }
 .bx-debug { z-index: 5; }
+/* A Chromecast's glass has no soft shadow under it (receiver 204): every word on a card painted its 30 px blur again. */
+.boxing[data-flat="1"] .bx-glass { box-shadow: none; }
 .boxing[data-weak="1"] .bx-hud, .boxing[data-weak="1"] .bx-hud * { animation: none !important; transition: none !important; box-shadow: none !important; text-shadow: none !important; }
 `;
 
@@ -194,14 +196,14 @@
   <div class="bx-hud" data-bx="hud" hidden>
     <div class="bx-veil" data-bx="veil" hidden></div>
     <div class="bx-top">
-      <div class="bx-side bx-mine" data-bx="mine"><span class="bx-name bx-shadow"></span><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><div class="bx-pips"></div></div>
+      <div class="bx-side bx-mine" data-bx="mine"><span class="bx-name bx-shadow"></span><div class="bx-health"><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><b class="bx-glow"></b></div><div class="bx-pips"></div></div>
       <div class="bx-bag" data-bx="bag" hidden><b data-bx="bag-total">0</b>PUNCHES</div>
       <div class="bx-minis" data-bx="minis" hidden>
         <div class="bx-mini bx-glass"><b data-bx="kcal">0</b><span data-bx="kcal-label">KCAL EST.</span></div>
         <div class="bx-mini bx-glass"><b data-bx="punches">0</b><span data-bx="punches-label">PUNCHES</span></div>
       </div>
       <div class="bx-clock bx-glass" data-bx="clock"><div class="bx-round"><b data-bx="round">R1</b><span data-bx="of">OF 3</span></div><div class="bx-time" data-bx="time">1:00</div></div>
-      <div class="bx-side bx-theirs" data-bx="theirs"><span class="bx-name bx-shadow"></span><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><div class="bx-pips"></div></div>
+      <div class="bx-side bx-theirs" data-bx="theirs"><span class="bx-name bx-shadow"></span><div class="bx-health"><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><b class="bx-glow"></b></div><div class="bx-pips"></div></div>
       <div class="bx-score" data-bx="score" hidden><strong class="bx-shadow" data-bx="score-value">0</strong>
         <div class="bx-score-row"><span class="bx-mult" data-bx="mult" hidden></span><span class="bx-streak bx-glass" data-bx="streak" hidden><i>${ICONS.flame}</i><b></b><span></span></span></div></div>
     </div>
@@ -240,6 +242,7 @@
     const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
     const weakDongle = options.weak !== undefined ? !!options.weak : !!(sceneCore && sceneCore.isWeakDongle && sceneCore.isWeakDongle(ua));
     const linuxDongle = weakDongle || !!(sceneCore && sceneCore.isLightDongle && sceneCore.isLightDongle(ua));
+    let soft = false;
     let weak = weakDongle, planName = null, useBitmaps = typeof window.createImageBitmap === "function" && typeof window.fetch === "function" && options.bitmaps !== false;
     const playout = core.createPlayout();
 
@@ -265,7 +268,10 @@
       stage = parts.stage; canvas = parts.canvas; hud = parts.hud;
       ctx = canvas.getContext("2d", { alpha: false });
       if (weak) root.dataset.weak = "1";
+      flatten();
     }
+    // `x.soft` 1 (benches): a Chromecast's glass with its soft shadow, as an Android or Google TV on a 1920 canvas has it.
+    function flatten() { if (root) { if (!soft && currentMemoryPlan().name !== "tv") root.dataset.flat = "1"; else delete root.dataset.flat; } }
     function setText(node, value) { const text = value == null ? "" : String(value); if (node && node.textContent !== text) node.textContent = text; }
 
     // MARK: Pictures
@@ -528,6 +534,7 @@
         canvas.width = width;
         canvas.height = Math.round(width * 9 / 16);
         lastKey = "";
+        flatten();
       }
       const scale = stageWidth() / core.STAGE.width;
       if (hud && hudScale !== scale) { hudScale = scale; hud.style.transform = "scale(" + scale + ")"; }
@@ -623,6 +630,17 @@
     const shown = {};
     const set = (key, value, apply) => { if (shown[key] !== value) { shown[key] = value; apply(value); } };
     function show(node, on) { if (node && node.hidden === on) node.hidden = !on; }
+    // Something comes in or flashes: only movement and fading, which the TV does without painting anything again, and no
+    // layout forced to start it over (the class taken off and put back needed one).
+    const FLASH = [{ opacity: 1 }, { opacity: 0 }];
+    const POP = [{ opacity: 0, transform: "translate(-50%, -50%) scale(.55)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)" }];
+    const playing = new WeakMap();
+    function play(node, keyframes, duration, easing) {
+      if (weak || !node || typeof node.animate !== "function") return;
+      const before = playing.get(node);
+      if (before) before.cancel();
+      playing.set(node, node.animate(keyframes, { duration, easing }));
+    }
     function bar(side, key, boxer, pips) {
       const node = parts[side];
       set(key + "name", boxer.name, (v) => setText(node.querySelector(".bx-name"), v));
@@ -630,7 +648,7 @@
         const before = shown[key + "was"];
         node.querySelector(".bx-fill").style.transform = "scaleX(" + v.toFixed(3) + ")";
         node.querySelector(".bx-trail").style.transform = "scaleX(" + v.toFixed(3) + ")";
-        if (before !== undefined && v < before && !weak) { const b = node.querySelector(".bx-bar"); b.classList.remove("bx-hit"); void b.offsetWidth; b.classList.add("bx-hit"); }
+        if (before !== undefined && v < before) play(node.querySelector(".bx-glow"), FLASH, 450, "ease-out");
         shown[key + "was"] = v;
       });
       set(key + "pips", pips + ":" + boxer.knockdowns, () => {
@@ -646,7 +664,7 @@
         if (icon) node.querySelector("i").innerHTML = ICONS[entry.answer] || ICONS.slip;
         setText(node.querySelector("strong"), entry.word);
         node.querySelector(".bx-tell-row").style.fontSize = entry.size + "px";
-        if (!weak) { node.classList.remove("bx-pop"); void node.offsetWidth; node.classList.add("bx-pop"); }
+        play(node, POP, 220, "cubic-bezier(.2, 1.4, .4, 1)");
       });
       // The line under it runs out as the moment comes (a weak dongle: in twelfths).
       const left = weak ? Math.round(entry.left * 12) / 12 : Math.round(entry.left * 200) / 200;
@@ -942,7 +960,9 @@
           const nextBitmaps = typeof window.createImageBitmap === "function" && options.bitmaps !== false && x.bmp !== 0;
           // A bench's other plan: what is held was loaded for the old one.
           if (nextWeak !== weak || nextPlan !== planName || nextBitmaps !== useBitmaps) { if (wanted.length) letGo(); weak = nextWeak; planName = nextPlan; useBitmaps = nextBitmaps; canvasPx = 0; }
+          soft = x.soft === 1;
           if (root) { if (weak) root.dataset.weak = "1"; else delete root.dataset.weak; }
+          flatten();
           if (parts.chip) parts.chip.hidden = !debug;
           preloadWhenWanted(message.mode, message.sheets);
           const width = plannedCanvasWidth(), memory = currentMemoryPlan();

@@ -1,20 +1,31 @@
 {
   "environment": "staging",
-  "commit": "fa63e924cf1fb96d5f6709c501527aa66670cde8",
-  "subject": "Receiver 203: colour the next opening while the result shows",
-  "receiverTree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
-  "revision": 203,
-  "deployedAt": "2026-12-30T06:45:47Z",
+  "commit": "71409656f9f09d7beeb03eb7b383b43b5e645fcc",
+  "subject": "Receiver 204: Boxing's score display no longer freezes a Chromecast",
+  "receiverTree": "79daf2ae3ea3a5c0fcbf9f36fb95072c76d6b382",
+  "revision": 204,
+  "deployedAt": "2026-12-30T07:51:40Z",
   "previous": {
-    "tree": "3cac454decc542a5c9a799ea304e4be9abbc244e",
+    "tree": "5f300a0292db3a73595bc5ce123d0d9768de87ee",
     "changed": [
       "index.html",
+      "receiver-boxing.js",
       "receiver-pickleball.js",
       "receiver-scene-core.js",
       "receiver-scene.js"
     ]
   },
   "earlier": [
+    {
+      "tree": "3cac454decc542a5c9a799ea304e4be9abbc244e",
+      "changed": [
+        "index.html",
+        "receiver-boxing.js",
+        "receiver-pickleball.js",
+        "receiver-scene-core.js",
+        "receiver-scene.js"
+      ]
+    },
     {
       "tree": "051571deb52bfb210408bdc683f50539c5efb03f",
       "changed": [
@@ -110,27 +121,6 @@
         "batting-v2/moment-celebrate-supernova-on-print.webp",
         "batting-v2/moment-celebrate-sweet-spot-off-print.webp",
         "batting-v2/moment-celebrate-sweet-spot-on-print.webp",
-        "boxing/BoxingBag-0.webp",
-        "boxing/manifest.json",
-        "boxing/small/BoxingBag-0.webp",
-        "index.html",
-        "receiver-basketball-court.js",
-        "receiver-basketball.js",
-        "receiver-boxing-core.js",
-        "receiver-boxing.js",
-        "receiver-core.js",
-        "receiver-pickleball.js",
-        "receiver-scene-core.js",
-        "receiver-scene.js",
-        "receiver-tv-game.js",
-        "receiver.js"
-      ]
-    },
-    {
-      "tree": "bb9fdcb322117d57dfab025d5119136a409f42a9",
-      "changed": [
-        "badminton/BadmintonRoster.webp",
-        "basketball/arena.webp",
         "boxing/BoxingBag-0.webp",
         "boxing/manifest.json",
         "boxing/small/BoxingBag-0.webp",

@@ -1354,7 +1354,7 @@
         if (i >= cut && !field) return null;
         samples.push({ s: i * 33, o: ops, fl: frames[i].fl, cl: frames[i].cl, field });
       }
-      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false };
+      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false, tries: [] };
     }
 
     function trialStep() {
@@ -1410,11 +1410,13 @@
       // A smooth guard cannot qualify a failed cut. On the Living Room
       // Ultra even the first retry paused for 191 ms on a rematch.
       if (trial.passes === 1) trial.retryUntil = Math.min(local + FIELD_RETRY_MS, onAt + OPENING_TRIAL_MS);
-      const smooth = trial.max <= 100 && fps >= 24;
+      // Receiver 204: a retry looks for the freeze alone. The steady window after it still asks for the rate.
+      const smooth = core.openingSmooth(trial.passes, trial.max, fps);
       trial.fallback = !smooth && (trial.passes > MAX_FIELD_RETRIES || local >= trial.retryUntil);
       trial.done = smooth || trial.fallback;
       trial.gap = Number.isFinite(trial.max) ? Math.round(trial.max) : undefined;
       trial.rate = Math.round(fps);
+      trial.tries.push((trial.gap === undefined ? "-" : trial.gap) + "@" + trial.rate);
       // Retry through the first moving field frames. The later running
       // poses already drew in the full pass and would evict prepared hits.
       trial.step = trial.cut - contactTicks.length;
@@ -4860,6 +4862,7 @@
           stats.openingPasses = trial.passes;
           stats.openingGap = trial.gap;
           stats.openingRate = trial.rate;
+          if (trial.tries.length) stats.openingTries = trial.tries.join(" ");
           if (trial.fallback) stats.openingFallback = 1;
           if (cutsToField()) stats.fieldCut = 1;
         }
