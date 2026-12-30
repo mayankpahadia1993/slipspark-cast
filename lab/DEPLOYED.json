@@ -1,0 +1,8 @@
+{
+  "environment": "lab",
+  "commit": "077a0c98a8be165105ec6b4044e038e64d29d529",
+  "subject": "Add a lab receiver for trying TV changes on our own Chromecasts",
+  "receiverTree": "95702e200b42406272dae574311e599a994d1a2c",
+  "revision": 202,
+  "deployedAt": "2026-12-30T04:18:08Z"
+}
