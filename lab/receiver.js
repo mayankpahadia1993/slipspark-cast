@@ -391,7 +391,7 @@
   }
 
   function render(rawState) {
-    const state = core.normalizeState(rawState);
+    const state = core.normalizeState(rawState, previewSports);
     // Full-match bowling alone streams over the running score card. The
     // chase, final result and Home arrive on a separate channel and must
     // dismiss that camera even when the scene stop did not arrive.
@@ -423,6 +423,11 @@
   }
 
   const query = new URLSearchParams(window.location.search);
+  // Only staging and local test receivers register preview game channels.
+  const previewSports = core.previewSportsAt(window.location);
+  if (!previewSports) {
+    for (const game of ["penalties", "badminton", "boxing", "basketball"]) query.delete(game);
+  }
   // A recording of the shootout or of badminton (?penalties=…, ?badminton=…) is looked at without a phone, as a preview is.
   const preview = query.get("preview") || (query.get("penalties") || query.get("badminton") ? "ready" : null);
   // Receiver 83 (Nov 10 2026, the owner: "If cricket is selected, we should only download cricket. If pickleball is
@@ -556,14 +561,14 @@
   // Penalty Shootout (testers) on its own channel (receiver-penalties.js): drawn from the phone's drawing operations. Nothing
   // of it is built or fetched until a phone starts or asks for the shootout. ?penalties=<recording.json> plays a phone's
   // recorded messages (scripts/penalties/oracle.sh wire), with &film=1 moment by moment by window.__penaltiesFilm(ms).
-  const penalties = window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
+  const penalties = previewSports && window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
   // Badminton (testers), the same way (receiver-badminton.js on receiver-game.js; scripts/badminton/oracle.sh wire,
   // window.__badmintonFilm(ms)). The offline TV apps draw badminton themselves and have no such module.
-  const basketball = window.RallycadeBasketball && window.RallycadeBasketball.install({
+  const basketball = previewSports && window.RallycadeBasketball && window.RallycadeBasketball.install({
     query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS,
     localOptions: {manifest: {name:"basketball"}, localImages: true, bitmaps: false}
   });
-  const badminton = window.RallycadeBadminton && window.RallycadeBadminton.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
+  const badminton = previewSports && window.RallycadeBadminton && window.RallycadeBadminton.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
 
   // Receiver 74: pickleball (beta) on its own channel (receiver-pickleball.js).
   const pickleballModule = window.RallycadePickleball;
@@ -597,7 +602,7 @@
   // drawing operations. Nothing of it is built or fetched until a phone starts or asks for boxing.
   // ?boxing=<recording.json> plays a phone's recorded messages (scripts/boxing/oracle.sh wire), with &film=1 drawn moment
   // by moment by window.__boxingFilm(ms) (scripts/boxing/cast/film.mjs).
-  const boxingModule = window.RallycadeBoxing;
+  const boxingModule = previewSports && window.RallycadeBoxing;
   const boxing = boxingModule && boxingModule.createBoxing({
     send: (message) => sendBoxing(message),
     waitForGame,
@@ -771,6 +776,32 @@
       context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => music.stop());
       window.addEventListener("pagehide", () => music.stop());
       window.addEventListener("unload", () => music.stop());
+    }
+    // Receiver 206 (Dec 29 2026, the owner: "In chromecast could we move the sound to the tv?"): the game's own sound, on the
+    // TV's picture (receiver-sound.js). Its files are kept on the TV with the stadium's pictures and load only when a
+    // phone asks for them, never at page load.
+    const soundModule = window.RallycadeSound, AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (soundModule && AudioContextClass) {
+      let settled = null;      // One wait for all thirty files, not one each.
+      const sound = soundModule.createPlayer({
+        makeContext: () => new AudioContextClass({ latencyHint: "interactive" }),
+        load: (path) => (scene && scene.keptFile ? (settled = settled || scene.picturesSettled(10000)).then(() => scene.keptFile(path)) : Promise.resolve(path)).then((url) => fetch(url)).then((response) => {
+          if (!response.ok) throw new Error("fetch " + path);
+          return response.arrayBuffer();
+        }),
+        delayUntil: (at) => { const phone = scene ? scene.clock.phoneNow(performance.now()) : null; return phone === null ? null : at - phone; },
+        decode64: (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0)).buffer,
+        send: (sender, message) => context.sendCustomMessage(soundModule.NAMESPACE, sender, message) });
+      window.__rallycadeSound = sound;
+      options.customNamespaces[soundModule.NAMESPACE] = window.cast.framework.system.MessageType.JSON;
+      context.addCustomMessageListener(soundModule.NAMESPACE, (event) => {
+        if (!acceptsChannel(event)) return;
+        try { sound.handle(event.senderId, event.data); } catch (error) { reportFailure("sound", error); }
+      });
+      context.addEventListener(window.cast.framework.system.EventType.SENDER_DISCONNECTED, (event) => sound.disconnected(event.senderId));
+      context.addEventListener(window.cast.framework.system.EventType.SHUTDOWN, () => sound.stop());
+      window.addEventListener("pagehide", () => sound.stop());
+      window.addEventListener("unload", () => sound.stop());
     }
     if (pickleball) {
       let pickleballSender = null, pickleballGone = 0;

@@ -48,8 +48,6 @@
     // `options.light` (receiver.js's ?light=0 or 1) picks the light plan or the layered page on any TV, for previews and tests.
     const lightOption = options && (options.light === true || options.light === false) ? options.light : undefined;
     const startsLight = lightOption !== undefined ? lightOption : core.isLightDongle(navigator.userAgent);
-    // The graphics chip's canvas (receiver-gl.js) while the stadium is drawn on it, and what it last drew.
-    let glContext = null, glShown = null;
     let ctx = core.isWeakDongle(navigator.userAgent) || startsLight ? opaqueContext(canvas) : canvas.getContext("2d");
     function opaqueContext(target) {
       const context = target.getContext("2d", { alpha: false });
@@ -59,9 +57,8 @@
     // The canvas's alpha is fixed once it has a context: the other kind
     // takes a new canvas element in the same place (the bench's `x.weak` on
     // an Ultra; a weak dongle starts opaque).
-    function setOpaque(want, chip) {
-      if (want === opaqueCanvas && !!chip === !!glContext) return;
-      if (glContext) { glContext.end(); glContext = null; }
+    function setOpaque(want) {
+      if (want === opaqueCanvas) return;
       const parent = canvas.parentNode;
       if (parent && parent.replaceChild && document.createElement) {
         const fresh = document.createElement("canvas");
@@ -72,10 +69,7 @@
         parent.replaceChild(fresh, canvas);
         canvas = fresh;
       }
-      // The same calls drawn by the graphics chip (receiver-gl.js); the 2D canvas where it can't.
-      if (chip) glContext = window.RallycadeGL.create(canvas, { onLost() { setTune({ gl: 0 }); } });
-      if (glContext) { ctx = glContext; opaqueCanvas = true; }
-      else if (want) ctx = opaqueContext(canvas);
+      if (want) ctx = opaqueContext(canvas);
       else { ctx = canvas.getContext("2d"); opaqueCanvas = false; }
       canvasDrawn = null;
       layers.length = 0;
@@ -123,7 +117,7 @@
     function dropURL(url) {
       if (objectURLs.delete(url)) URL.revokeObjectURL(url);
     }
-    function zeroCanvas(target) { try { if (target && target.getContext) { if (glContext) glContext.forget(target); target.width = 0; target.height = 0; } } catch (error) { /* gone */ } }
+    function zeroCanvas(target) { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } }
     // Pictures the phone draws from commands ("pic": a dyed kit's pieces,
     // the practice net), by key: drawn here once into a canvas of their
     // own and then drawn as any photo, one drawImage a frame.
@@ -315,8 +309,6 @@
       target.width = Math.max(1, Math.round(entry.width * factor));
       target.height = Math.max(1, Math.round(entry.height * factor));
       paint(target.getContext("2d"), entry.frame, 0, { s: factor, width: target.width, height: target.height, layers: [] });
-      // Finished: receiver-gl.js keeps it on the chip (as every `glRev` here).
-      target.glRev = 1;
       // The tinted copies were for this picture: frames draw the picture.
       tinted.forEach(zeroCanvas);
       tinted.clear();
@@ -932,7 +924,6 @@
     }
     function warmUpload(source) {
       try {
-        if (glContext) { glContext.upload(source); hotSources.add(source); return true; }
         // "gpu": a 256×256 canvas, big enough to be on the GPU, so each picture's texture is uploaded now.
         const side = WARM_MODE === "gpu" ? 256 : 1;
         if (!warmCanvas) { warmCanvas = document.createElement("canvas"); warmCanvas.width = side; warmCanvas.height = side; }
@@ -985,10 +976,8 @@
     }
     function warmLate(source) {
       try {
-        if (glContext) { glContext.upload(source); } else {
         if (!lateWarmCanvas) { lateWarmCanvas = document.createElement("canvas"); lateWarmCanvas.width = LATE_WARM_SIDE; lateWarmCanvas.height = LATE_WARM_SIDE; }
         lateWarmCanvas.getContext("2d").drawImage(source, 0, 0, LATE_WARM_SIDE, LATE_WARM_SIDE);
-        }
       } catch (error) { /* drawn cold at its first frame instead */ }
       hotSources.add(source);
       counters.warmedLate += 1;
@@ -1365,7 +1354,7 @@
         if (i >= cut && !field) return null;
         samples.push({ s: i * 33, o: ops, fl: frames[i].fl, cl: frames[i].cl, field });
       }
-      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false };
+      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false, tries: [] };
     }
 
     function trialStep() {
@@ -1421,11 +1410,13 @@
       // A smooth guard cannot qualify a failed cut. On the Living Room
       // Ultra even the first retry paused for 191 ms on a rematch.
       if (trial.passes === 1) trial.retryUntil = Math.min(local + FIELD_RETRY_MS, onAt + OPENING_TRIAL_MS);
-      const smooth = trial.max <= 100 && fps >= 24;
+      // Receiver 204: a retry looks for the freeze alone. The steady window after it still asks for the rate.
+      const smooth = core.openingSmooth(trial.passes, trial.max, fps);
       trial.fallback = !smooth && (trial.passes > MAX_FIELD_RETRIES || local >= trial.retryUntil);
       trial.done = smooth || trial.fallback;
       trial.gap = Number.isFinite(trial.max) ? Math.round(trial.max) : undefined;
       trial.rate = Math.round(fps);
+      trial.tries.push((trial.gap === undefined ? "-" : trial.gap) + "@" + trial.rate);
       // Retry through the first moving field frames. The later running
       // poses already drew in the full pass and would evict prepared hits.
       trial.step = trial.cut - contactTicks.length;
@@ -2431,13 +2422,11 @@
     // the existing guard and trial allowance on every receiver variant.
     const EXTRA_STROKE_POSES = 22;
     function rememberDressed(id, made) {
-      made.glRev = 1;
       dressed.set(id, made);
       while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED + EXTRA_STROKE_POSES : MAX_DRESSED)) {
         const oldest = dressed.keys().next().value;
         const gone = dressed.get(oldest);
         dressed.delete(oldest);
-        if (glContext) glContext.forget(gone);
         try { gone.width = 0; gone.height = 0; } catch (error) { /* gone */ }
       }
     }
@@ -2618,7 +2607,7 @@
     // Receiver 112: `runs: 0` draws a batter whose hands follow the player's every piece every draw (no liveRuns), as
     // receiver 111 did. `layers: ...` is taken; `evict: 0` keeps every photo's GPU layer for the page's life (receiver 111).
     const TUNED = Object.freeze({ blur: "shadow", layers: "bounded", cover: "clip", bitmaps: 0, shade: "thirds", blend: 1, cache: 1, photo: "layer", opaque: 0,
-      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1, under: 1, state: 1, pan: 1, gl: 0 });
+      match: 1, dirty: 1, early: 1, own: 1, live: 1, edge: 1, warm: 1, runs: 1, evict: 1, grace: 0, cold: 1, under: 1, state: 1, pan: 1 });
     // A weak dongle (core.isWeakDongle): no redraw only to blend between
     // frames (each draw costs it ~30 ms of its page's thread) and glows
     // drawn plain, never blurred.
@@ -2636,14 +2625,11 @@
       Object.assign(tune, base);
       if (x && typeof x === "object") Object.keys(base).forEach((name) => { if (x[name] !== undefined) tune[name] = x[name]; });
       // An opaque canvas hides whatever is under it: it draws the photo.
-      if (tune.gl && !window.RallycadeGL) tune.gl = 0;
-      // The chip draws every command every frame: nothing is copied from a kept layer, which it would have to upload.
-      if (tune.gl) Object.assign(tune, { opaque: 1, cache: 0, live: 0, runs: 0, dirty: 0, shade: "canvas" });
       if (tune.opaque) tune.photo = "canvas";
       document.body.dataset.sceneShade = tune.shade;
       document.body.dataset.sceneWeak = plan && plan.weak ? "1" : "0";
       document.body.dataset.sceneDongle = plan && (plan.light || plan.weak) ? "1" : "0";
-      setOpaque(!!tune.opaque, !!tune.gl);
+      setOpaque(!!tune.opaque);
       if (tune.photo === "canvas") hideBackdrops(null);
       timeline.blendsMatches = !!tune.match;
     }
@@ -2977,7 +2963,6 @@
           } while (index < rows.length && performance.now()-start < 5 && (!deadline || deadline.timeRemaining() > 2));
           if (index < rows.length) { schedule(); return; }
           job.ready = true;
-          image.glRev = 1;
           if (page === filmReady) {
             // The coloured canvas replaces the 4 MP readback in memory.
             releasePixels(page.pixels);
@@ -3138,7 +3123,9 @@
       dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
         cut, wear.look, wear.gear, wear.style);
     }
-    function warmFirstContact(page, wear) {
+    // Between poses on the result screen: its own animation keeps its frames.
+    const NEXT_POSE_MS = 45;
+    function warmFirstContact(page, wear, spacing) {
       if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on) return;
       // Use Cricket Home and positioning for the entire opening set. Don't
       // spend any other sport's memory or start another queue on re-hello.
@@ -3149,7 +3136,7 @@
       const generation = pictureLoadGeneration;
       // A webOS launch can finish decoding the field with less than a second
       // of positioning left. Yield between poses without sleeping through it.
-      const delay = early ? 0 : options.onDemandFilm ? 8 : 45;
+      const delay = spacing != null ? spacing : early ? 0 : options.onDemandFilm ? 8 : 45;
       function step() {
         queue.pending = false;
         if (released || generation !== pictureLoadGeneration || filmReady !== page ||
@@ -3192,6 +3179,25 @@
         filmMask(filmReady, "ready", "kit");
         filmMask(filmReady, "ready", "gear");
       }
+    }
+
+    // Receiver 203. An innings evicts the opening's coloured strokes (156 poses, MAX_PACKED_DRESSED holds little more), and
+    // they were made again only once Play was pressed: 7.6 s of "Getting the TV ready" for another Nets on the Guest Room
+    // Ultra (A17, tester 27908). Make them while the result is up, once it has arrived, a pose at a time. A stadium that
+    // comes back on (the chase, a pause left) stops the queue, and setOn's own check then finds only what is missing.
+    const NEXT_OPENING_DELAY_MS = 1200;
+    let nextOpeningTimer = null;
+    function prepareNextOpening() {
+      if (nextOpeningTimer) window.clearTimeout(nextOpeningTimer);
+      nextOpeningTimer = null;
+      if (!packsFilm() || !phoneWaitsSteady) return;
+      nextOpeningTimer = window.setTimeout(() => {
+        nextOpeningTimer = null;
+        if (released || on || !cricketWanted || !senderUsesFilm || !matchWear || !filmReady || !filmReady.pixels ||
+            !shotKitReady() || (filmReady.contacts && filmReady.contacts.pending)) return;
+        filmReady.contacts = null;
+        warmFirstContact(filmReady, matchWear, NEXT_POSE_MS);
+      }, NEXT_OPENING_DELAY_MS);
     }
 
     // Decode the 4 MP WebP straight into the bitmap the TV keeps.
@@ -3661,7 +3667,6 @@
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
         live: liveBatter, cacheLive: !rehearsing }, 0, drawn);
       if (tune.shade === "canvas") drawShade();
-      if (glContext && ctx === glContext) { if (!rehearsing) glShown = [frame, batter]; glContext.present(); }
       if (rehearsing) return true;
       // Receiver 90: a dyed piece it couldn't draw, or dyed and photographed pieces together: the whole batter in the
       // photographed pieces, drawn again at once.
@@ -4810,7 +4815,6 @@
           missing: counters.missing, images: images.size, layers: backdropLayers.size, warmed: warmed.size, cached: staticLayer.hits, rebuilt: staticLayer.built, panned: pannedDraws, batter: liveLayer.hits, batterRuns: liveRuns.hits, bitmaps: bitmaps.size, queue: timeline.length,
           // How glows are blurred (receiver 57): as shadows, or in small canvases.
           glow: tune.blur === "filter" ? "filter" : tune.blur === "off" ? "off" : castsOffstageShadows() ? "shadow" : "scratch",
-          gl: glContext ? { pieces: glContext.stats.pieces, draws: glContext.stats.draws, uploads: glContext.stats.uploads, again: glContext.stats.again, mb: Math.round(glContext.held / 1048576), missed: Object.assign({}, glContext.missed) } : undefined,
           synced: clock.synced ? 1 : 0, w: canvas.width, canvas: plan.why, weak: plan.weak ? 1 : 0, light: plan.light ? 1 : 0,
           gap: Number(core.percentile(counters.gaps, 0.5).toFixed(1)),
           gap90: Number(core.percentile(counters.gaps, 0.9).toFixed(1)),
@@ -4858,6 +4862,7 @@
           stats.openingPasses = trial.passes;
           stats.openingGap = trial.gap;
           stats.openingRate = trial.rate;
+          if (trial.tries.length) stats.openingTries = trial.tries.join(" ");
           if (trial.fallback) stats.openingFallback = 1;
           if (cutsToField()) stats.fieldCut = 1;
         }
@@ -5001,6 +5006,7 @@
       const wentOff = on && !value;
       on = !!value;
       if (wentOff && resumePrune) resumePrune();
+      if (wentOff) prepareNextOpening();
       if (wentOff && hasHello && !released && judgesWarmth() && !drawingWarm()) wantRehearsal(performance.now(), true);
       root.hidden = !on;
       document.body.dataset.scene = on ? "on" : "off";
@@ -5082,8 +5088,6 @@
           c.drawImage(images.get(backdropKey), 0, 0);
           c.setTransform(1, 0, 0, 1, 0, 0);
         }
-        // The chip's canvas is only readable in the turn that drew it.
-        if (glContext && glShown) drawFrame(glShown[0], glShown[1]);
         c.drawImage(canvas, 0, 0);
         const shade = c.createLinearGradient(0, 0, 0, shot.height);
         shade.addColorStop(0, "rgba(0,0,0,0.22)");
@@ -5099,15 +5103,6 @@
           answer({ t: "snap", n: index, of: parts, d: data.slice(index * 30000, (index + 1) * 30000) });
         }
       } catch (error) { report("snap", error); }
-    }
-
-    const PROBE_VERSION = 202;
-    function startProbe(runs) {
-      if (window.RallycadeProbe) { window.RallycadeProbe.start(runs, send); return; }
-      const script = document.createElement("script");
-      script.src = "receiver-probe.js?v=" + PROBE_VERSION;
-      script.onload = () => window.RallycadeProbe.start(runs, send);
-      document.head.appendChild(script);
     }
 
     // MARK: Messages
@@ -5168,8 +5163,6 @@
           steadyWatch.reset();
           wantRehearsal();
           if (readyToAnswer) answerHello(); else pendingHello = true;
-          // A bench measuring the TV's screen and graphics chip (receiver-probe.js). No phone sends it.
-          if (message.x && Array.isArray(message.x.probe)) startProbe(message.x.probe);
           break;
         case "ground": {
           // Receiver 124 (Dec 1 2026, tq4bat9z: Android 27628 on the Living Room TV, Thunder Basin chosen in the Locker
@@ -5507,10 +5500,24 @@
     function keptFile(path) {
       return atMost(bundledLoaded, 4000).then(() => keptURL(path)).catch(() => path);
     }
+    // Receiver 206: once no picture has been on its way for a moment (or `limit` ms have passed), for what may wait its turn
+    // on the TV's connection: the game's sounds, which the phone plays until they are here. Pictures left queued for later
+    // (no game chosen yet, the stadium on) don't count: they can wait there for as long as nobody plays.
+    function picturesSettled(limit) {
+      const until = performance.now() + limit;
+      let quiet = 0;
+      return new Promise((resolve) => {
+        (function look() {
+          quiet = preloading === 0 ? quiet + 1 : 0;
+          if (released || performance.now() >= until || quiet > 2) { resolve(); return; }
+          window.setTimeout(look, 250);
+        })();
+      });
+    }
 
-    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
+    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, picturesSettled, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
-      pictures, counters, tune, setTune, get glContext() { return glContext; }, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
+      pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).
       get rehearsal() {
         const pixels = [warmCanvas, lateWarmCanvas, rehearsal.canvas].reduce((count, c) => count + (c ? c.width * c.height : 0), 0);

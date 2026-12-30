@@ -70,7 +70,9 @@ the receiver play its bundled `music/music-theme.m4a`, byte-identical to the app
 original theme. Older receivers leave music on the phone. The same screen,
 volume, mute, other-music and commentary/ring duck rules still decide its level.
 Gameplay remains free of background music. Commentary and effects keep their
-existing output; this channel carries only the background bed.
+existing output; this channel carries only the background bed. Cricket's bat,
+crowd and commentary have their own channel, `urn:x-cast:com.slipspark.sound`
+(receiver 206, `receiver-sound.js`, [TV_SOUND.md](../docs/design/TV_SOUND.md)).
 
 Commands contain an ephemeral session, increasing sequence, position, volume,
 fade and a three-second expiry on the receiver’s measured clock. A healthy phone

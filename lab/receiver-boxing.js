@@ -64,8 +64,10 @@
 .bx-fill { transition: transform .12s ease-out; }
 .bx-mine .bx-fill { background: linear-gradient(90deg, var(--teal), var(--lime)); }
 .bx-theirs .bx-fill { background: linear-gradient(270deg, #ff3833, #ff804d); }
-.bx-bar.bx-hit { animation: bx-hit .45s ease-out; }
-@keyframes bx-hit { 0% { box-shadow: inset 0 0 0 1.5px #fff, 0 0 26px rgba(255,255,255,.9); } 100% { box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35), 0 4px 10px rgba(0,0,0,.5); } }
+/* A hit lights the bar (receiver 204): a glow painted once that only fades. Animating the shadow itself had a Chromecast blur
+   it again for every frame of the .45 s, twice a second in a flurry. */
+.bx-health { position: relative; width: 100%; }
+.bx-glow { position: absolute; inset: 0; border-radius: 9px; opacity: 0; will-change: opacity; box-shadow: inset 0 0 0 1.5px #fff, 0 0 26px rgba(255,255,255,.9); }
 .bx-pips { display: flex; gap: 9px; height: 12px; }
 .bx-theirs .bx-pips { flex-direction: row-reverse; }
 .bx-pips i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.4); transition: transform .3s, background .3s; }
@@ -78,6 +80,8 @@
 .bx-time { min-width: 104px; text-align: center; font-size: 44px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .bx-time.bx-ten { color: var(--gold); animation: bx-beat 1s ease-out infinite; }
 @keyframes bx-beat { 0% { transform: scale(1.16); } 30% { transform: scale(1); } }
+.bx-bag { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 21px; border-radius: 18px; background: rgba(5,12,15,.77); font-size: 17px; font-weight: 800; }
+.bx-bag b { color: #ffcb63; font-size: 34px; font-weight: 900; }
 .bx-minis { flex: 1; display: flex; gap: 20px; }
 .bx-mini { display: flex; flex-direction: column; justify-content: center; height: 64px; padding: 0 20px; border-radius: 24px; line-height: 1; }
 .bx-mini b { font-size: 29px; font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -102,8 +106,6 @@
 .bx-timer { width: 100%; height: 9px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.2); }
 .bx-timer i { display: block; width: 100%; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, var(--red), var(--gold)); will-change: transform; }
 .bx-counter .bx-timer i { background: var(--gold); }
-.bx-pop { animation: bx-pop .22s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes bx-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.55); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 .bx-word { font-weight: 900; will-change: transform, opacity; }
 .bx-count { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .bx-count.bx-flank { left: var(--sx); top: var(--sy); padding: 8px 17px 10px; border-radius: 26px; background: rgba(var(--night), .74); border: 3px solid rgba(255,255,255,.4); transform: translate(-50%, -50%); white-space: nowrap; }
@@ -183,6 +185,8 @@
 .bx-result-stats strong { display: block; font-size: clamp(22px, 2.4vw, 48px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .bx-result-stats span { display: block; margin-top: .4vh; font-size: clamp(11px, .9vw, 18px); font-weight: 900; letter-spacing: .1em; color: rgba(255,255,255,.62); }
 .bx-debug { z-index: 5; }
+/* A Chromecast's glass has no soft shadow under it (receiver 204): every word on a card painted its 30 px blur again. */
+.boxing[data-flat="1"] .bx-glass { box-shadow: none; }
 .boxing[data-weak="1"] .bx-hud, .boxing[data-weak="1"] .bx-hud * { animation: none !important; transition: none !important; box-shadow: none !important; text-shadow: none !important; }
 `;
 
@@ -192,13 +196,14 @@
   <div class="bx-hud" data-bx="hud" hidden>
     <div class="bx-veil" data-bx="veil" hidden></div>
     <div class="bx-top">
-      <div class="bx-side bx-mine" data-bx="mine"><span class="bx-name bx-shadow"></span><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><div class="bx-pips"></div></div>
+      <div class="bx-side bx-mine" data-bx="mine"><span class="bx-name bx-shadow"></span><div class="bx-health"><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><b class="bx-glow"></b></div><div class="bx-pips"></div></div>
+      <div class="bx-bag" data-bx="bag" hidden><b data-bx="bag-total">0</b>PUNCHES</div>
       <div class="bx-minis" data-bx="minis" hidden>
         <div class="bx-mini bx-glass"><b data-bx="kcal">0</b><span data-bx="kcal-label">KCAL EST.</span></div>
         <div class="bx-mini bx-glass"><b data-bx="punches">0</b><span data-bx="punches-label">PUNCHES</span></div>
       </div>
       <div class="bx-clock bx-glass" data-bx="clock"><div class="bx-round"><b data-bx="round">R1</b><span data-bx="of">OF 3</span></div><div class="bx-time" data-bx="time">1:00</div></div>
-      <div class="bx-side bx-theirs" data-bx="theirs"><span class="bx-name bx-shadow"></span><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><div class="bx-pips"></div></div>
+      <div class="bx-side bx-theirs" data-bx="theirs"><span class="bx-name bx-shadow"></span><div class="bx-health"><div class="bx-bar"><i class="bx-trail"></i><i class="bx-fill"></i></div><b class="bx-glow"></b></div><div class="bx-pips"></div></div>
       <div class="bx-score" data-bx="score" hidden><strong class="bx-shadow" data-bx="score-value">0</strong>
         <div class="bx-score-row"><span class="bx-mult" data-bx="mult" hidden></span><span class="bx-streak bx-glass" data-bx="streak" hidden><i>${ICONS.flame}</i><b></b><span></span></span></div></div>
     </div>
@@ -237,6 +242,7 @@
     const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
     const weakDongle = options.weak !== undefined ? !!options.weak : !!(sceneCore && sceneCore.isWeakDongle && sceneCore.isWeakDongle(ua));
     const linuxDongle = weakDongle || !!(sceneCore && sceneCore.isLightDongle && sceneCore.isLightDongle(ua));
+    let soft = false;
     let weak = weakDongle, planName = null, useBitmaps = typeof window.createImageBitmap === "function" && typeof window.fetch === "function" && options.bitmaps !== false;
     const playout = core.createPlayout();
 
@@ -260,9 +266,12 @@
       if (after && after.parentNode) after.parentNode.insertBefore(root, after.nextSibling); else document.body.appendChild(root);
       root.querySelectorAll("[data-bx]").forEach((node) => { parts[node.dataset.bx] = node; });
       stage = parts.stage; canvas = parts.canvas; hud = parts.hud;
-      ctx = window.RallycadeGL ? window.RallycadeGL.open(canvas) : canvas.getContext("2d", { alpha: false });
+      ctx = canvas.getContext("2d", { alpha: false });
       if (weak) root.dataset.weak = "1";
+      flatten();
     }
+    // `x.soft` 1 (benches): a Chromecast's glass with its soft shadow, as an Android or Google TV on a 1920 canvas has it.
+    function flatten() { if (root) { if (!soft && currentMemoryPlan().name !== "tv") root.dataset.flat = "1"; else delete root.dataset.flat; } }
     function setText(node, value) { const text = value == null ? "" : String(value); if (node && node.textContent !== text) node.textContent = text; }
 
     // MARK: Pictures
@@ -423,7 +432,7 @@
     // at a time: the ring's go when the gym's are asked for.
     function preload(nextMode, sheets) {
       const names = Array.isArray(sheets) ? sheets.filter((s) => typeof s === "string").slice(0, 32) : [];
-      if (nextMode === "fight" || nextMode === "shadow") mode = nextMode;
+      if (nextMode === "fight" || nextMode === "shadow" || nextMode === "bag") mode = nextMode;
       if (!names.length) return Promise.resolve();
       if (heldMode !== null && mode !== heldMode) letGo();
       heldMode = mode;
@@ -525,6 +534,7 @@
         canvas.width = width;
         canvas.height = Math.round(width * 9 / 16);
         lastKey = "";
+        flatten();
       }
       const scale = stageWidth() / core.STAGE.width;
       if (hud && hudScale !== scale) { hudScale = scale; hud.style.transform = "scale(" + scale + ")"; }
@@ -604,7 +614,7 @@
     // The plate at rest under a card, when the round's picture is not on the canvas.
     function paintStill() {
       if (!ctx || !manifest || view === "off" || (view === "match" && drawn) || (view === "result" && lastKey)) return;
-      const name = mode === "shadow" ? "BoxingGym" : "BoxingRing";
+      const name = mode === "shadow" || mode === "bag" ? "BoxingGym" : "BoxingRing";
       const plate = plates.get(name), spec = manifest.plates && manifest.plates[name];
       if (!plate || !spec || !spec.crop) return;
       sizeCanvas();
@@ -620,6 +630,17 @@
     const shown = {};
     const set = (key, value, apply) => { if (shown[key] !== value) { shown[key] = value; apply(value); } };
     function show(node, on) { if (node && node.hidden === on) node.hidden = !on; }
+    // Something comes in or flashes: only movement and fading, which the TV does without painting anything again, and no
+    // layout forced to start it over (the class taken off and put back needed one).
+    const FLASH = [{ opacity: 1 }, { opacity: 0 }];
+    const POP = [{ opacity: 0, transform: "translate(-50%, -50%) scale(.55)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)" }];
+    const playing = new WeakMap();
+    function play(node, keyframes, duration, easing) {
+      if (weak || !node || typeof node.animate !== "function") return;
+      const before = playing.get(node);
+      if (before) before.cancel();
+      playing.set(node, node.animate(keyframes, { duration, easing }));
+    }
     function bar(side, key, boxer, pips) {
       const node = parts[side];
       set(key + "name", boxer.name, (v) => setText(node.querySelector(".bx-name"), v));
@@ -627,7 +648,7 @@
         const before = shown[key + "was"];
         node.querySelector(".bx-fill").style.transform = "scaleX(" + v.toFixed(3) + ")";
         node.querySelector(".bx-trail").style.transform = "scaleX(" + v.toFixed(3) + ")";
-        if (before !== undefined && v < before && !weak) { const b = node.querySelector(".bx-bar"); b.classList.remove("bx-hit"); void b.offsetWidth; b.classList.add("bx-hit"); }
+        if (before !== undefined && v < before) play(node.querySelector(".bx-glow"), FLASH, 450, "ease-out");
         shown[key + "was"] = v;
       });
       set(key + "pips", pips + ":" + boxer.knockdowns, () => {
@@ -643,7 +664,7 @@
         if (icon) node.querySelector("i").innerHTML = ICONS[entry.answer] || ICONS.slip;
         setText(node.querySelector("strong"), entry.word);
         node.querySelector(".bx-tell-row").style.fontSize = entry.size + "px";
-        if (!weak) { node.classList.remove("bx-pop"); void node.offsetWidth; node.classList.add("bx-pop"); }
+        play(node, POP, 220, "cubic-bezier(.2, 1.4, .4, 1)");
       });
       // The line under it runs out as the moment comes (a weak dongle: in twelfths).
       const left = weak ? Math.round(entry.left * 12) / 12 : Math.round(entry.left * 200) / 200;
@@ -654,7 +675,7 @@
       show(hud, !!h);
       if (!h) return;
       const fight = h.mode === "fight";
-      set("mode", h.mode, (v) => { hud.dataset.mode = v; const [x, y, wide, high] = core.PLACES.say[v]; hud.style.setProperty("--sx", x + wide / 2 + "px"); hud.style.setProperty("--sy", y + high / 2 + "px"); show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, !fight); show(parts.score, !fight); });
+      set("mode", h.mode, (v) => { hud.dataset.mode = v; const [x, y, wide, high] = core.PLACES.say[v]; hud.style.setProperty("--sx", x + wide / 2 + "px"); hud.style.setProperty("--sy", y + high / 2 + "px"); show(parts.mine, fight); show(parts.theirs, fight); show(parts.minis, v === "shadow"); show(parts.score, v === "shadow"); show(parts.bag, v === "bag"); show(parts.clock, v !== "bag"); });
       // Covered (a rest, the pause, the player lost): the picture dims under the card, and the top row with it.
       set("dim", h.dim, (v) => { hud.classList.toggle("bx-dim", v); show(parts.veil, v); });
       set("round", h.round + "/" + h.rounds, () => { setText(parts.round, "R" + h.round); setText(parts.of, "OF " + h.rounds); });
@@ -664,6 +685,8 @@
       if (fight) {
         bar("mine", "p", h.player, h.pips);
         bar("theirs", "r", h.rival, h.pips);
+      } else if (h.mode === "bag") {
+        set("bag-total", h.punches, (v) => setText(parts["bag-total"], v));
       } else {
         set("kcal", h.calories, (v) => setText(parts.kcal, v));
         set("punches", h.punches, (v) => setText(parts.punches, v));
@@ -854,7 +877,7 @@
       else if (began && !options.manualClock) cover(true);
       if (message.ready) readyWords = message.ready;
       if (message.result) resultWords = message.result;
-      if (message.mode === "fight" || message.mode === "shadow") mode = message.mode;
+      if (message.mode === "fight" || message.mode === "shadow" || message.mode === "bag") mode = message.mode;
       if (message.match) words = core.matchWords(message.match, mode);
       if (began) {
         playout.reset(); if (clockOffset !== null) playout.setOffset(clockOffset);
@@ -932,13 +955,14 @@
           helloVersion = Number(message.v) || 1;
           const x = message.x && typeof message.x === "object" ? message.x : {};
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
-          if (x.gl !== undefined && window.RallycadeGL) window.RallycadeGL.on = !!x.gl;
           const nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
           const nextPlan = typeof x.plan === "string" && core.PLANS[x.plan] ? x.plan : null;
           const nextBitmaps = typeof window.createImageBitmap === "function" && options.bitmaps !== false && x.bmp !== 0;
           // A bench's other plan: what is held was loaded for the old one.
           if (nextWeak !== weak || nextPlan !== planName || nextBitmaps !== useBitmaps) { if (wanted.length) letGo(); weak = nextWeak; planName = nextPlan; useBitmaps = nextBitmaps; canvasPx = 0; }
+          soft = x.soft === 1;
           if (root) { if (weak) root.dataset.weak = "1"; else delete root.dataset.weak; }
+          flatten();
           if (parts.chip) parts.chip.hidden = !debug;
           preloadWhenWanted(message.mode, message.sheets);
           const width = plannedCanvasWidth(), memory = currentMemoryPlan();

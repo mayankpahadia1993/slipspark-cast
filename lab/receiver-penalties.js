@@ -130,7 +130,7 @@
       if (after && after.parentNode) after.parentNode.insertBefore(root, after.nextSibling); else document.body.appendChild(root);
       root.querySelectorAll("[data-pn]").forEach((node) => { parts[node.dataset.pn] = node; });
       stage = parts.stage; canvas = parts.canvas;
-      ctx = window.RallycadeGL ? window.RallycadeGL.open(canvas) : canvas.getContext("2d", { alpha: false });
+      ctx = canvas.getContext("2d", { alpha: false });
       if (weak) root.dataset.weak = "1";
     }
     function setText(node, value) { const text = value == null ? "" : String(value); if (node && node.textContent !== text) node.textContent = text; }
@@ -336,7 +336,7 @@
         canvas.height = Math.round(width * 9 / 16);
         lastKey = ""; stillKey = "";
       }
-      if (!brushes) brushes = core.brushes((w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; c.glRev = 1; return c; });
+      if (!brushes) brushes = core.brushes((w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; });
       const next = stageWidth() / core.STAGE.width;
       if (scale !== next) { scale = next; for (const name of ["hud", "ready", "result"]) parts[name].style.transform = "scale(" + scale + ")"; }
     }
@@ -562,7 +562,6 @@
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
-          if (x.gl !== undefined && window.RallycadeGL) window.RallycadeGL.on = !!x.gl;
           // A bench's other plan: what is held was made for the old one.
           if (nextWeak !== weak) { weak = nextWeak; if (loading) letGo(); canvasPx = 0; }
           if (root) { if (weak) root.dataset.weak = "1"; else delete root.dataset.weak; }

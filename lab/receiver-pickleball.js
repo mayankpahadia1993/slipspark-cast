@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 200;
+  const RECEIVER_VERSION = 206;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -105,10 +105,8 @@
     // Side by Side and Doubles as the phone's hello says (core.modesAllowed): a mode switched off is never drawn.
     let modes = core.modesAllowed(null);
     let modeRefused = false;
-    const onChip = () => !!(window.RallycadeGL && window.RallycadeGL.on);
-    const clearContext = (target) => (onChip() ? window.RallycadeGL.open(target, true) : target.getContext("2d"));
     function opaqueContext(target) {
-      const context = onChip() ? window.RallycadeGL.open(target) : target.getContext("2d", { alpha: false });
+      const context = target.getContext("2d", { alpha: false });
       opaque = true;
       return context;
     }
@@ -125,8 +123,7 @@
       want = !!want;
       if (want !== weak) { weak = want; canvasPx = 0; lastDrawn = null; weakKey = ""; stillShown = ""; }
       if (root && root.dataset) { if (weak) root.dataset.weak = "1"; else delete root.dataset.weak; }
-      if (want === opaque && onChip() === !!ctx.isGL) return;
-      if (ctx.isGL) ctx.end();
+      if (want === opaque) return;
       const parent = canvas.parentNode;
       if (parent && parent.replaceChild && typeof document !== "undefined" && document.createElement) {
         const fresh = document.createElement("canvas");
@@ -139,7 +136,7 @@
         canvas = fresh;
       }
       if (want) ctx = opaqueContext(canvas);
-      else { ctx = clearContext(canvas); opaque = false; }
+      else { ctx = canvas.getContext("2d"); opaque = false; }
     }
     const playout = core.createPlayout();
     let manifest = null, manifestWait = null;
@@ -443,7 +440,6 @@
           entry.scale = compact.scale;
           if (image.removeAttribute) image.removeAttribute("src");
         }
-        canvas.glRev = 1;
         return canvas;
       }).catch(() => image);
       printing = work.then(() => {});
@@ -1329,7 +1325,6 @@
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
           if (chip) chip.hidden = !debug;
           // Receiver 106: the TV's own plan, or the bench's `x.weak` (1: draw as a 32-bit Chromecast does; 0: not).
-          if (message.x && message.x.gl !== undefined && window.RallycadeGL) window.RallycadeGL.on = !!message.x.gl;
           helloWeak = message.x && typeof message.x === "object" && (message.x.weak === 0 || message.x.weak === 1) ? message.x.weak === 1 : null;
           setWeak(core.weakPlan(helloWeak, weakDongle, linuxDongle, false));
           // Receiver 112: the bench's `x.far: 0` loads the far player's full sheets, as receiver 111 did; receiver 133: `x.far: 1`
