@@ -133,7 +133,13 @@
     }));
   }
 
-  function normalizeState(input) {
+  // Public sites share this script with staging. A sender cannot opt a public TV into preview sports.
+  function previewSportsAt({ hostname, pathname, protocol }) {
+    return protocol === "file:" || ["localhost", "127.0.0.1", "[::1]"].includes(hostname)
+      || (hostname === "mayankpahadia1993.github.io" && pathname.startsWith("/slipspark-cast/staging/"));
+  }
+
+  function normalizeState(input, previewSports = true) {
     const value = input && typeof input === "object" ? input : {};
     const screen = validScreens.has(value.screen) ? value.screen : "ready";
     const normalized = {
@@ -153,6 +159,7 @@
 
     // Penalty Shootout and Badminton (testers), beside the two above.
     if (value.game === "penalties" || value.game === "badminton" || value.game === "basketball") normalized.game = value.game;
+    if (!previewSports && normalized.game !== "cricket" && normalized.game !== "pickleball") normalized.game = null;
 
     if (screen === "positioning") {
       const positioning = value.positioning && typeof value.positioning === "object" ? value.positioning : {};
@@ -428,5 +435,5 @@
 
   return { RESULT_HINT, HANDOFF_NOTE, DUEL_RESULT_NOTE, TIMING_NOTE, tvLine, failureReport, clamp, normalizeJoints, normalizeState, normalizeWelcome, normalizeCelebration, normalizeNextMatch, normalizeLevel, levelLine,
     parseMessage, sampleState, resultHeadlineSize, estimateWidth,
-    wrapLines, hideTarget, TARGET_REVEAL_MS, gameAfterPickleball };
+    wrapLines, hideTarget, TARGET_REVEAL_MS, gameAfterPickleball, previewSportsAt };
 });

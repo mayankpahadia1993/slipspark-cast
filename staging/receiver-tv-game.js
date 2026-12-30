@@ -64,12 +64,12 @@
     return scene().canvasWidth(box, pixelRatio, chosen && chosen.width);
   }
 
-  // `options`: {game, ua, storage, pathname, minFps}.
+  // `options`: {game, ua, storage, pathname, minFps, uneven: also narrow on uneven arrivals}.
   function createPerf(options) {
     const o = options || {};
     const core = scene();
     const watch = core.createRateWatch({ minFps: o.minFps || core.CANVAS.minFps });
-    const dongle = core.createDongleWatch({ uneven: o.game === "boxing" });
+    const dongle = core.createDongleWatch({ uneven: !!o.uneven });
     let narrowedPlan = null;
     return {
       watch,

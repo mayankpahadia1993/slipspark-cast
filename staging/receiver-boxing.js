@@ -512,7 +512,7 @@
     // MARK: Canvas
 
     const storage = (() => { try { return window.localStorage; } catch (error) { return null; } })();
-    const perf = tvGame ? tvGame.createPerf({ game: "boxing", ua, storage, pathname: location.pathname }) : null;
+    const perf = tvGame ? tvGame.createPerf({ game: "boxing", uneven: true, ua, storage, pathname: location.pathname }) : null;
     let planned = null, plannedWeak = null, canvasPx = 0;
     function currentPlan() {
       if (perf && perf.narrowed()) return perf.narrowed();
