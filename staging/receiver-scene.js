@@ -4036,9 +4036,15 @@
         if (kind !== "f" && kind !== "s" && kind !== "i") { keys = null; break; }
         const plain = !(op[2] && op[2] !== "source-over") && !(filtersOf(batter, kind === "f" ? op[7] : kind === "s" ? op[9] : op[5]).blur > 0);
         // Receiver 114: written out once a command array (his unchanged pieces are the live batter before's arrays).
-        keys[index] = plain ? opKey(op, false) : null;
+        // A filmed guard moves its arm clip every camera update. Only
+        // commands using that clip change. Include the actual path, since
+        // a clip index can refer to different geometry in the next pose.
+        const clip = kind === "f" ? op[8] : kind === "s" ? op[10] : op[6];
+        keys[index] = !plain ? null : clip >= 0
+          ? opKey(op, false) + "\u0003" + JSON.stringify(batter.cl[clip])
+          : opKey(op, false);
       }
-      if (keys) keys.context = JSON.stringify([batter.fl, batter.cl]);
+      if (keys) keys.context = JSON.stringify(batter.fl);
       liveOpKeyCache.set(batter, keys);
       return keys;
     }

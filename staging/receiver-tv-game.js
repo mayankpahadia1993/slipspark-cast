@@ -69,7 +69,7 @@
     const o = options || {};
     const core = scene();
     const watch = core.createRateWatch({ minFps: o.minFps || core.CANVAS.minFps });
-    const dongle = core.createDongleWatch();
+    const dongle = core.createDongleWatch({ uneven: o.game === "boxing" });
     let narrowedPlan = null;
     return {
       watch,

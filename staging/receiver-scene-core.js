@@ -1591,7 +1591,12 @@
         if (lastDrew !== null && now - lastDrew < 1000) samples.push(now - lastDrew);
         lastDrew = drew ? now : null;
         if (samples.length < batch) return false;
-        strikes = percentile(samples, 0.5) > slowest ? strikes + 1 : 0;
+        // An Ultra can miss every third refresh for several seconds and
+        // still have a 33 ms median. Cap the contribution of a single hitch
+        // so a cold picture alone cannot trigger the smaller canvas.
+        const uneven = options && options.uneven &&
+          samples.reduce((total, gap) => total + Math.min(100, gap), 0) > slowest * samples.length;
+        strikes = (uneven || percentile(samples, 0.5) > slowest) ? strikes + 1 : 0;
         samples = [];
         return strikes >= strikesToDrop;
       },
@@ -1603,8 +1608,8 @@
   // slow *display* ticks during continuous play is different from a slow
   // sender, a paused game or one cold picture. Keep the phone's pace and
   // the original sheets. A fresh cast always tries 720p again.
-  function createDongleWatch() {
-    const rate = createRateWatch({ minFps: 22, strikes: 3 });
+  function createDongleWatch(options) {
+    const rate = createRateWatch({ minFps: 22, strikes: 3, uneven: options && options.uneven });
     let last = null;
     function reset() { last = null; rate.reset(); }
     function frame(now, drew, plan, width) {

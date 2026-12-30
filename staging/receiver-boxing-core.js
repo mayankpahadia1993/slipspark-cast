@@ -49,7 +49,7 @@
   const MAX_BLEND_GAP = 160;
   // A steady synced stream can use the newest real picture between arrivals.
   // Leave a small interpolation margin, not a whole extra frame of glove travel.
-  // A cold, slow or jittery connection retains the normal playout window.
+  // A cold, slow or jittery connection retains the normal playout delay.
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500, fastMinimum: 30, fastFrames: 0.15 };
   // A short word is said for this long, coming in and lifting as it goes (the phone's own is a little shorter).
   const WORD_SECONDS = 0.8;
