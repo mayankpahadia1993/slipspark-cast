@@ -440,6 +440,7 @@
     if (loadingOwner && loadingOwner !== next) window.RallycadeLoading.wait(loadingOwner, false);
     if (window.__rallycadePenalties) window.__rallycadePenalties.selectGame(next);
     if (window.__rallycadeBadminton) window.__rallycadeBadminton.selectGame(next);
+    if (window.__rallycadeBasketball) window.__rallycadeBasketball.selectGame(next);
     game = next;
     if (next) app.dataset.game = next; else delete app.dataset.game;
     // Receiver 146: boxing chosen is, to the stadium, what pickleball chosen is: another game has the TV, and the stadium
@@ -558,6 +559,10 @@
   const penalties = window.RallycadePenalties && window.RallycadePenalties.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
   // Badminton (testers), the same way (receiver-badminton.js on receiver-game.js; scripts/badminton/oracle.sh wire,
   // window.__badmintonFilm(ms)). The offline TV apps draw badminton themselves and have no such module.
+  const basketball = window.RallycadeBasketball && window.RallycadeBasketball.install({
+    query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS,
+    localOptions: {manifest: {name:"basketball"}, localImages: true, bitmaps: false}
+  });
   const badminton = window.RallycadeBadminton && window.RallycadeBadminton.install({ query, waitForGame, select: selectGame, current: () => game, graceMs: SCENE_GRACE_MS });
 
   // Receiver 74: pickleball (beta) on its own channel (receiver-pickleball.js).
@@ -710,7 +715,7 @@
         // The first accepted greeting can precede the game screen on another
         // channel. Apply its ground/kit first. Never let a retry switch sports.
         if (kind === "hello" && game === null &&
-            ["cricket", "pickleball", "penalties", "badminton", "boxing"].includes(event.data.game)) {
+            ["cricket", "pickleball", "penalties", "badminton", "boxing", "basketball"].includes(event.data.game)) {
           selectGame(event.data.game);
         }
         if (event.data && event.data.t === "scene") {
@@ -817,6 +822,7 @@
     options.disableIdleTimeout = true;
     options.skipPlayersLoad = true;
     if (penalties) penalties.cast(context, options, window.cast.framework.system, acceptsChannel);
+    if (basketball) basketball.cast(context, options, window.cast.framework.system, acceptsChannel);
     if (badminton) badminton.cast(context, options, window.cast.framework.system, acceptsChannel);
     options.statusText = "RallyCade is ready";
     context.setApplicationState("RallyCade is ready");

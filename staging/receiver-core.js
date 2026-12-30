@@ -152,7 +152,7 @@
     };
 
     // Penalty Shootout and Badminton (testers), beside the two above.
-    if (value.game === "penalties" || value.game === "badminton") normalized.game = value.game;
+    if (value.game === "penalties" || value.game === "badminton" || value.game === "basketball") normalized.game = value.game;
 
     if (screen === "positioning") {
       const positioning = value.positioning && typeof value.positioning === "object" ? value.positioning : {};
