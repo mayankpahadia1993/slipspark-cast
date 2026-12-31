@@ -17,7 +17,7 @@
   //
   // - A scene `hello` with `claim: 1` (a phone that is not held), or a
   //   `claim {on: 1}` when a phone already on the TV is not held any more,
-  //   takes it once the last player has yielded or stopped streaming.
+  //   takes it.
   // - `claim {on: 0}` from the owner: it is held now, and keeps the TV until
   //   a claim takes it (a remote batter: the room's card stays up).
   // - A hello with `claim: 0` never takes it from another phone; one that
@@ -28,21 +28,12 @@
   //   before its hello shows it the moment it claims.
   //
   // The cases are shared with the phones: shared/online/shared-tv-cases.json.
-  // Android 27858: another phone joined at release. The first phone
-  // finished all three deliveries but the TV stopped taking its frames.
-  // Cover the short scorecard-to-next-game gap too (5 s in that session).
-  // Neither clock pings nor menu updates extend this interval.
-  const PLAY_GRACE_MS = 8000;
-  function createSharedTV(now = () => performance.now()) {
-    let playingUntil = 0, stadium = false;
-    function clearPlay() { playingUntil = 0; stadium = false; }
-    function playing() { playingUntil = now() + PLAY_GRACE_MS; }
+  function createSharedTV() {
     let owner = null, claiming = false;
     const lastGame = new Map();
 
     function take(sender, claims) {
       const changed = owner !== sender;
-      if (changed || !claims) clearPlay();
       owner = sender;
       claiming = claims;
       return changed;
@@ -57,7 +48,6 @@
         if (owner === null) take(sender, false);
         return { accept: owner === sender, replay: null };
       }
-      if (sender !== owner && claiming && now() < playingUntil) return { accept: false, replay: null };
       let took = false;
       if (data.t === "hello") {
         if (owner === null || owner === sender || data.claim === 1 || (data.claim === undefined && !claiming)) {
@@ -67,34 +57,22 @@
         }
       } else if (data.t === "claim") {
         if (data.on === 1) took = take(sender, true);
-        else if (owner === sender) { claiming = false; clearPlay(); }
+        else if (owner === sender) claiming = false;
         else return { accept: false, replay: null };
       } else if (owner === null) {
         took = take(sender, false);
       } else if (owner !== sender) {
         return { accept: false, replay: null };
       }
-      if (data.t === "scene") stadium = data.on === 1;
-      if (stadium && (data.t === "scene" || data.t === "f" || data.t === "fs" || data.t === "b")) playing();
       return { accept: true, replay: took && lastGame.has(sender) ? lastGame.get(sender) : null };
-    }
-
-    // Other game channels keep their own reply targets. Reject a second
-    // phone before it can redirect the pending court reply with a ping,
-    // change games, or move the clock. A channel can precede the first
-    // stadium hello, and older phones may have no stadium channel.
-    function acceptsChannel(sender, data) {
-      if (owner !== null && owner !== sender) return false;
-      if (data && (data.t === "f" || (data.t === "view" && data.v === "match"))) playing();
-      return true;
     }
 
     function disconnected(sender) {
       lastGame.delete(sender);
-      if (sender === owner) { clearPlay(); owner = null; claiming = false; }
+      if (sender === owner) { owner = null; claiming = false; }
     }
 
-    return { receive, acceptsChannel, disconnected, owner: () => owner, claiming: () => claiming };
+    return { receive, disconnected, owner: () => owner, claiming: () => claiming };
   }
   return { createSharedTV };
 });

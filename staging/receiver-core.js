@@ -133,6 +133,8 @@
     }));
   }
 
+  // The games a public TV shows: Soccer too from receiver 227 (its phones' switch is features.penalties). The rest are testers'.
+  const RELEASED_SPORTS = ["cricket", "pickleball", "penalties"];
   // Public sites share this script with staging. A sender cannot opt a public TV into preview sports.
   function previewSportsAt({ hostname, pathname, protocol }) {
     return protocol === "file:" || ["localhost", "127.0.0.1", "[::1]"].includes(hostname)
@@ -158,8 +160,8 @@
     };
 
     // Penalty Shootout and Badminton (testers), beside the two above.
-    if (value.game === "penalties" || value.game === "badminton" || value.game === "basketball") normalized.game = value.game;
-    if (!previewSports && normalized.game !== "cricket" && normalized.game !== "pickleball") normalized.game = null;
+    if (value.game === "penalties" || value.game === "badminton") normalized.game = value.game;
+    if (!previewSports && !RELEASED_SPORTS.includes(normalized.game)) normalized.game = null;
 
     if (screen === "positioning") {
       const positioning = value.positioning && typeof value.positioning === "object" ? value.positioning : {};

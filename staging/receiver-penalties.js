@@ -99,7 +99,7 @@
     const core = window.RallycadePenaltiesCore;
     const sceneCore = window.RallycadeSceneCore;
     // Cricket's canvas plan, rate watch and warm reports, through the layer every game uses (receiver-tv-game.js).
-    const tvGame = window.RallycadeTVGame;
+    const tvGame = window.RallycadeSoccerTV;
     const pickleballCore = window.RallycadePickleballCore;
     const version = (window.RallycadePickleball && window.RallycadePickleball.RECEIVER_VERSION) || 0;
     const send = options.send || (() => {});
@@ -623,7 +623,7 @@
       NAMESPACE, handle, drawAt, senderLeft, report, playout, preload, setView, selectGame, sizeCanvas, releaseGame, perf,
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
-      loaded: () => loadedAt !== null, get busy() { return !!loading && loadedAt === null; }, get failed() { return failed; },
+      loaded: () => loadedAt !== null, get failed() { return failed; },
       stats: () => maybeReport(true), held: () => ({ files: held.size + locker.files, mb: heldMB(), plan: plan ? plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };

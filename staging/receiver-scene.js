@@ -33,9 +33,6 @@
     // pixels [l, t, r, b] each, so a draw clears only that (drawFrame); null
     // when that can't be told: cleared whole next time.
     let canvasDrawn = null;
-    // The exact layer left under the moving players on an opaque Ultra canvas.
-    // Its array identity changes on every rebuild or picture invalidation.
-    let fieldUnderPlay = null;
     // Oct 19 2026 (iOS 202 on a 32-bit Chromecast: the weak plan's 854
     // canvas drew no faster than the 1280 one, 7–10 a second, each draw under
     // 10 ms of script; the loop's rate was set by what the TV did besides
@@ -112,11 +109,6 @@
     // the receiver made are revoked as it stops (a backdrop layer's <img> shows one while it runs).
     const objectURLs = new Set();
     function objectURL(blob) { const url = URL.createObjectURL(blob); objectURLs.add(url); return url; }
-    // A new read from the TV cache owns a new URL. Do not keep a Blob
-    // for every bowling half until Cast itself disconnects.
-    function dropURL(url) {
-      if (objectURLs.delete(url)) URL.revokeObjectURL(url);
-    }
     function zeroCanvas(target) { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } }
     // Pictures the phone draws from commands ("pic": a dyed kit's pieces,
     // the practice net), by key: drawn here once into a canvas of their
@@ -144,7 +136,6 @@
     let plan = core.canvasPlan({ ua: navigator.userAgent, pinned: options.canvasWidth, remembered: rememberedCanvas(), light: lightOption });
     let maxCanvasWidth = plan.width;
     const rateWatch = core.createRateWatch({ minFps: core.CANVAS.minFps });
-    const dongleWatch = core.createDongleWatch();
     // The last frame drawn, drawn again at once when the canvas narrows.
     let shownFrame = null;
     let smoothing = "low";
@@ -188,7 +179,6 @@
       const due = performance.now() + 50;
       window.setTimeout(() => {
         const late = Math.max(0, performance.now() - due);
-        if (on && lastBowlingFrame !== null) expireBowling(performance.now());
         if (on) counters.lag.push(late);
         // Receiver 160: the longest stop from the phone's hello until the stadium came on, told in the first stats after.
         else counters.offLag = Math.max(counters.offLag, late);
@@ -213,10 +203,10 @@
     // The wide canvas fell below the frame rate: narrow it for good. The
     // frame on screen is drawn again in the same animation frame, so the TV
     // never shows the cleared canvas.
-    function narrowCanvas(temporary) {
-      plan = temporary || Object.assign({ width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false }, plan.light ? { light: true } : {});
+    function narrowCanvas() {
+      plan = Object.assign({ width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false }, plan.light ? { light: true } : {});
       maxCanvasWidth = plan.width;
-      if (!temporary) rememberCanvas(plan.width);
+      rememberCanvas(plan.width);
       resize();
       if (shownFrame) { drawFrame(shownFrame); needsRedraw = false; }
     }
@@ -256,13 +246,13 @@
     let artEpoch = 0;
     let pictureLoadGeneration = 0;
 
-    function addImage(key, source, logicalSize) {
+    function addImage(key, source) {
       images.set(key, source);
       artEpoch += 1;
       if (missingPieces.delete(key)) dressingLast = performance.now();
       piecesStalled.delete(key);
       if (staticLayer) { staticLayer.key = null; staticLayer.keys = null; }
-      sizes.set(key, core.pictureSize(key) || logicalSize
+      sizes.set(key, core.pictureSize(key)
         || { width: source.naturalWidth || source.width, height: source.naturalHeight || source.height });
       needsRedraw = true;
       loading.delete(key);
@@ -410,17 +400,11 @@
       });
     }
 
-    function loadPicture(key, url, blob, logicalSize) {
+    function loadPicture(key, url, blob) {
       const generation = pictureLoadGeneration;
       return decodePicture(key, url, blob).then(({ image, bitmap }) => {
         // Switching games can release the stadium while this image decodes.
         if (released || setAside || generation !== pictureLoadGeneration) {
-          if (bitmap && bitmap.close) bitmap.close();
-          return null;
-        }
-        // Skip bowling may beat either the venue photo or the cached plate.
-        if (insetOff && !on && options.waitForGame && /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) {
-          loading.delete(key);
           if (bitmap && bitmap.close) bitmap.close();
           return null;
         }
@@ -434,7 +418,7 @@
           if (old && old.close) old.close();
           bitmaps.set(key, bitmap);
         }
-        addImage(key, image, logicalSize);
+        addImage(key, image);
         return image;
       });
     }
@@ -484,10 +468,7 @@
     function addSprites(sheet) {
       sheet.keys.forEach((key) => {
         const cut = cuts.get(key);
-        // Source coordinates only. The frame, destination and the phone's
-        // projection stay in the original coordinate system.
-        const source = sheet.scale === 0.5 ? { ...cut, scale: 0.5 } : cut;
-        if (!images.has(key)) addImage(key, { sprite: true, sheet, cut: source, naturalWidth: cut.width, naturalHeight: cut.height });
+        if (!images.has(key)) addImage(key, { sprite: true, sheet, cut, naturalWidth: cut.width, naturalHeight: cut.height });
       });
     }
 
@@ -509,43 +490,23 @@
       const waiting = sheet.keys.filter((key) => !images.has(key));
       waiting.forEach((key) => loading.add(key));
       // Receiver 77: from the TV's own copy when it has one.
-      // The bowler's-end batter and keeper in a live match are in whites.
-      // Only fetch their small sheets on a dongle. Other receivers still need
-      // the full-size source for the dyed inset. Never resize on the TV.
-      const compact = bowlingPrepared && insetOff && maxCanvasWidth <= core.CANVAS.narrow && bowlingAtlas(sheet);
-      function read(small) {
-        const file = (small ? "bowling-" : "") + sheet.file;
-        const scale = small ? 0.5 : 1;
-        return keptURL("scene-images/" + file).then(url =>
-          decodePicture(id, url).finally(() => dropURL(url))
-        ).then(({ image, bitmap }) => {
-          if ((image.naturalWidth || image.width) !== sheet.width * scale ||
-              (image.naturalHeight || image.height) !== sheet.height * scale) {
-            if (bitmap && bitmap.close) bitmap.close();
-            throw new Error("Wrong atlas size: " + file);
-          }
-          return { image, bitmap, scale };
-        });
-      }
-      // An older packaged TV or a partial download can still use the original.
-      const request = read(compact).catch(error => {
-        if (!compact || sheet.promise !== request) throw error;
-        return read(false);
-      }).then(({ image, bitmap, scale }) => {
-        if (sheet.promise !== request || released || setAside || generation !== pictureLoadGeneration) {
+      sheet.promise = keptURL("scene-images/" + sheet.file).then((url) => decodePicture(id, url)).then(({ image, bitmap }) => {
+        if (released || setAside || generation !== pictureLoadGeneration) {
           if (bitmap && bitmap.close) bitmap.close();
           return;
         }
-        sheet.scale = scale;
+        // A file that isn't the size the manifest says is out of date.
+        if ((image.naturalWidth || image.width) !== sheet.width || (image.naturalHeight || image.height) !== sheet.height) {
+          throw new Error("atlas " + sheet.file + " is " + (image.naturalWidth || image.width) + "x" + (image.naturalHeight || image.height));
+        }
         sheet.image = image;
         sheet.bitmap = bitmap;
         addSprites(sheet);
-        if (on && bowlingPrepared && tune.cold) queueLateWarm(sheet.keys[0]);
-        else warmSheet(sheet);
+        warmSheet(sheet);
         // Its kit masks with it when the phone's hello named a dyed kit (receiver 73), before his first ball.
         prepareDressingSheet(id);
       }).catch((error) => {
-        if (sheet.promise !== request || released || setAside || generation !== pictureLoadGeneration) return;
+        if (released || setAside || generation !== pictureLoadGeneration) return;
         // Each of its pictures from its own file, as before the atlases.
         sheet.failed = true;
         waiting.forEach((key) => loading.delete(key));
@@ -555,61 +516,7 @@
         }
         report("atlas", error);
       });
-      sheet.promise = request;
-      return request;
-    }
-
-    function releaseAtlas(sheet) {
-      if (sheet.bitmap && sheet.bitmap.close) sheet.bitmap.close();
-      sheet.failed = false;
-      if (sheet.image && sheet.image.removeAttribute) sheet.image.removeAttribute("src");
-      // A decode from skipped bowling can still be in flight.
-      sheet.image = sheet.bitmap = sheet.promise = null;
-      sheet.warmed = false;
-    }
-
-    // On dongles the full match uses the reverse view only for bowling.
-    // Leave the files in the TV's cache for another match, but let go of
-    // the three atlases (~24 MB decoded) and the reverse photograph before
-    // warming the chase. Other TVs still draw the inset while batting.
-    function bowlingAtlas(sheet) {
-      return sheet.keys.length && sheet.keys.every(key => key.startsWith("bowler-end-"));
-    }
-    let bowlingPrepared = false;
-    // 27892 on the Living Room Ultra. A silent Cast channel lost scene-off
-    // while the phone left a full match. Only full-match bowling streams a
-    // continuous picture over the result card, including between balls.
-    const BOWLING_SILENCE_MS = 4000;
-    let lastBowlingFrame = null, bowlingPaused = false, bowlingEnded = false;
-    function startBowlingView() {
-      if (!on || !options.waitForGame) return;
-      lastBowlingFrame = performance.now();
-      if (bowlingPrepared || !insetOff || !sheets.size) return;
-      bowlingPrepared = true;
-      sheets.forEach((sheet, id) => { if (bowlingAtlas(sheet)) loadSheet(id); });
-    }
-    function finishBowling() {
-      if (lastBowlingFrame !== null || bowlingPaused) setOn(false);
-    }
-    function leaveBowlingView() {
-      bowlingPrepared = false;
-      sheets.forEach(sheet => {
-        if (!bowlingAtlas(sheet)) return;
-        releaseAtlas(sheet);
-        sheet.keys.forEach(key => loading.delete(key));
-      });
-      for (const [key, image] of images) {
-        if (!/^bowler-end-|^ground-.+-bowler-end-/.test(key) || (!image.sprite && !bundled.has(key))) continue;
-        if (backdropLayers.has(key)) evictLayer(key, backdropLayers.get(key));
-        const bitmap = bitmaps.get(key);
-        if (bitmap && bitmap.close) bitmap.close();
-        if (image.removeAttribute) image.removeAttribute("src");
-        bitmaps.delete(key);
-        images.delete(key);
-        warmed.delete(key);
-        sizes.delete(key);
-        artEpoch++;
-      }
+      return sheet.promise;
     }
 
     // The receiver's own pictures, and those earlier casts left in its cache
@@ -733,7 +640,7 @@
       // first frame's, so all are in and warmed before the first ball.
       if (cutOf(key)) return 2;
       if (/^bowler-end-(inset|batter-stance|keeper-crouch)-/.test(key)) return 2;
-      if (/^bowler-end-/.test(key)) return 9;
+      if (/^bowler-end-/.test(key)) return 8;
       // The ground the hello named is the stadium photo; its views (receiver 82) come where the classic inset (2) and
       // outfield (5) would; another ground's pictures wait for a frame that draws them.
       if (/^ground-/.test(key)) {
@@ -743,34 +650,29 @@
       }
       if (/^stadium-/.test(key)) return 0;
       if (/^stroke-/.test(key)) return 1;
+      // Decode the rotating views with the bowling action, after the inset and
+      // its kit masks get their slots and before startup rehearsal finishes.
+      if (/^batting-/.test(key)) return 3;
       if (preloadKit && key.indexOf("kit-" + preloadKit + "-") === 0) return 1;
       if (helloPieces.has(key)) return 1;
       if (/^bowler-11-/.test(key)) return 2;
-      // Keep the two front views between the opening inset (including
-      // ground-specific views) and the run-up, regardless of manifest order.
-      if (/^fielder-front(Quarter)?-idle-/.test(key)) return 2.5;
       if (/^bowler-/.test(key)) return 3;
       if (/^fielder-[A-Za-z]+-idle-/.test(key)) return 4;
       if (/^field-(real-)?outfield-/.test(key)) return 5;
-      // A fielder runs and takes the ball before posing with it.
-      if (/^fielder-[A-Za-z]+-holding-/.test(key)) return 7;
       if (/^fielder-/.test(key)) return 6;
       // A hello that names no kit (Android): any kit's cached pieces may be the batter's.
       if (/^kit-/.test(key) && !preloadKit) return 6;
-      // Older senders still need all rotating views before rehearsal. Queue
-      // these after the field so they cannot delay a chase by 61 downloads.
-      if (/^batting-/.test(key)) return 8;
-      return 9;
+      return 7;
     }
     // Receiver 77 (d6ne64t0): the start's pictures, every one the stadium
-    // and the rehearsal draw (ranks 0-8: the stadium, the batter and his
-    // kit, the inset's atlases, the bowlers, the fielders, the outfield and legacy views).
+    // and the rehearsal draw (ranks 0-6: the stadium, the batter and his
+    // kit, the inset's atlases, the bowlers, the fielders, the outfield).
     // The rest (the practice lane, and pictures earlier casts left in the
     // TV's cache: other kits' pieces) waits while the rehearsal draws and
     // while the stadium is on (`restWaits`: loaded during play on the
     // Ultra, they took its fourth to sixth seconds from 30 draws a second to
     // 8-17); a frame that wants one has it at once (`ensure`).
-    const START_RANK = 8;
+    const START_RANK = 6;
     function isStart(key) { return preloadRank(key) <= START_RANK; }
     function preloadBundled(kit, ground, views) {
       preloadKit = typeof kit === "string" && /^[a-z0-9-]{1,40}$/.test(kit) ? kit : null;
@@ -865,9 +767,9 @@
         return true;
       }
       loading.add(key);
-      const source = bundled.has(key) ? keptURL("scene-images/" + bundled.get(key)).then(url => loadPicture(key, url))
+      const source = bundled.has(key) ? keptURL("scene-images/" + bundled.get(key))
         : database ? loadCached(key) : Promise.reject(new Error("no cache"));
-      source
+      source.then((url) => loadPicture(key, url))
         .then(() => {
           // The stadium's photos get their GPU layer now, decoded while the
           // setup shows: made at the first frame, it took the first stadium
@@ -1303,12 +1205,6 @@
       loadingTitle = title;
       loadingDetail = detail;
       if (window.RallycadeLoading) window.RallycadeLoading(title, detail);
-      // Back over a stadium already rehearsing or being timed (a pause ended).
-      if (title && (!opening || (trial && (trial.passes || trial.step)))) stillTips();
-    }
-    // The tip under the ring stops changing before anything is timed.
-    function stillTips() {
-      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("cricket");
     }
     // #377. A steady guard says nothing about the first field change. Use
     // the recorded delivery on the real canvas under the opaque cover. No
@@ -1360,7 +1256,7 @@
         if (i >= cut && !field) return null;
         samples.push({ s: i * 33, o: ops, fl: frames[i].fl, cl: frames[i].cl, field });
       }
-      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false, tries: [] };
+      return { samples, cut, end: samples.length, step: 0, passes: 0, max: 0, last: 0, start: 0, done: false };
     }
 
     function trialStep() {
@@ -1377,7 +1273,6 @@
       const style = cue ? cue[9] : wear && wear[2];
       const n = trial.end;
       const index = trial.step;
-      if (!trial.passes && !index) stillTips();
       // A yorker forces a dig-out even when the player drove straight.
       const shot = trial.passes ? "digOut" : "straightDrive";
       const batter = (name, tick, matrix) => ["A", 1000, name, tick, matrix, 0, look, gear, 0, style];
@@ -1417,13 +1312,11 @@
       // A smooth guard cannot qualify a failed cut. On the Living Room
       // Ultra even the first retry paused for 191 ms on a rematch.
       if (trial.passes === 1) trial.retryUntil = Math.min(local + FIELD_RETRY_MS, onAt + OPENING_TRIAL_MS);
-      // Receiver 204: a retry looks for the freeze alone. The steady window after it still asks for the rate.
-      const smooth = core.openingSmooth(trial.passes, trial.max, fps);
+      const smooth = trial.max <= 100 && fps >= 24;
       trial.fallback = !smooth && (trial.passes > MAX_FIELD_RETRIES || local >= trial.retryUntil);
       trial.done = smooth || trial.fallback;
       trial.gap = Number.isFinite(trial.max) ? Math.round(trial.max) : undefined;
       trial.rate = Math.round(fps);
-      trial.tries.push((trial.gap === undefined ? "-" : trial.gap) + "@" + trial.rate);
       // Retry through the first moving field frames. The later running
       // poses already drew in the full pass and would evict prepared hits.
       trial.step = trial.cut - contactTicks.length;
@@ -1436,9 +1329,6 @@
     }
 
     let awaitingOpeningStatus = false;
-    function coveredOpening() {
-      return opening && loadingTitle && !awaitingOpeningStatus && trial && !trial.done;
-    }
     function preparingOpening(local) {
       if (!opening) return false;
       if ((pendingHello || (trial && !trial.done)) && local - onAt < OPENING_TRIAL_MS) return true;
@@ -1463,7 +1353,6 @@
       dropWarmCanvas();
       opening = false;
       // Never count the frames spent preparing as proof of steady play.
-      stillTips();
       steadyWatch.start(local);
       return false;
     }
@@ -1610,9 +1499,7 @@
         .then(readAtlases).catch(() => {});
       // Receiver 65: the rehearsal's recorded ball (~26 KB on the wire), never in the hello's way.
       loadRehearsal();
-      const catalog = Promise.all([pictures, atlases]);
-      const kept = openKept();
-      return { pictures, catalog, kept, all: Promise.all([catalog, kept]) };
+      return { pictures, all: Promise.all([pictures, atlases, openKept()]) };
     }
 
     // MARK: The receiver's own pictures kept on the TV (receiver 77)
@@ -1737,43 +1624,33 @@
       });
     }
 
-    // 27855: after 49 hits on the previous deploy, bowling's next reads
-    // took ~13 s. IndexedDB queues a court/plate read behind the entire
-    // outstanding writer. Move one blob per transaction, pause during live
-    // cricket and only retire old keys once every copy has committed.
-    let keptPruned = false, resumePrune = null;
+    // Once the preload is done: the previous tree's files this deploy carried move under this tree (receiver 83),
+    // then files kept by any other tree go.
+    let keptPruned = false;
     function pruneKept() {
       if (!keptDb || keptPruned) return;
       keptPruned = true;
-      const moving = Array.from(carried.entries());
-      let index = 0;
-      function move() {
-        if (released) return;
-        if (on || setAside) { resumePrune = move; return; }
-        resumePrune = null;
-        try {
-          const write = keptDb.transaction("files", "readwrite");
-          const store = write.objectStore("files");
-          if (index === moving.length) {
-            const keys = store.getAllKeys();
-            keys.onsuccess = () => (keys.result || []).forEach((key) => {
-              if (!String(key).startsWith(keptTree + "/")) store.delete(key);
-            });
-            return;
-          }
-          const [path, from] = moving[index++];
+      try {
+        const write = keptDb.transaction("files", "readwrite");
+        const store = write.objectStore("files");
+        const dropOthers = () => {
+          const keys = store.getAllKeys();
+          keys.onsuccess = () => (keys.result || []).forEach((key) => { if (String(key).indexOf(keptTree + "/") !== 0) store.delete(key); });
+        };
+        const moving = Array.from(carried.entries());
+        let left = moving.length;
+        if (!left) { dropOthers(); return; }
+        moving.forEach(([path, from]) => {
           const read = store.get(from);
+          const next = () => { left -= 1; if (!left) dropOthers(); };
           read.onsuccess = () => {
-            if (read.result && !keptFiles.has(path)) store.put(read.result, keptTree + "/" + path);
-          };
-          write.oncomplete = () => {
-            if (read.result) keptFiles.add(path);
+            if (read.result) { store.put(read.result, keptTree + "/" + path); keptFiles.add(path); }
             carried.delete(path);
-            move();
+            next();
           };
-        } catch (error) { /* Keep the old copies for the next cast. */ }
-      }
-      move();
+          read.onerror = next;
+        });
+      } catch (error) { /* next time */ }
     }
 
     let database = null;
@@ -1795,10 +1672,10 @@
       });
     }
 
-    function cacheImage(key, blob, size) {
+    function cacheImage(key, blob) {
       if (!database) return;
       try {
-        database.transaction("images", "readwrite").objectStore("images").put(size ? { blob, size } : blob, key);
+        database.transaction("images", "readwrite").objectStore("images").put(blob, key);
         cached.add(key);
       } catch (error) { /* full: the phone sends it again next time */ }
     }
@@ -1807,13 +1684,9 @@
       return new Promise((resolve, reject) => {
         try {
           const read = database.transaction("images", "readonly").objectStore("images").get(key);
-          read.onsuccess = () => read.result ? resolve(read.result) : reject(new Error("gone"));
+          read.onsuccess = () => read.result ? resolve(objectURL(read.result)) : reject(new Error("gone"));
           read.onerror = () => reject(read.error);
         } catch (error) { reject(error); }
-      }).then(entry => {
-        // Older entries and photos with a size in the key are plain blobs.
-        const blob = entry.blob || entry;
-        return loadPicture(key, objectURL(blob), blob, entry.blob && entry.size);
       });
     }
 
@@ -1832,13 +1705,10 @@
       if ((bundled.has(key) || cached.has(key)) && !mayLoad(key)) { deferredEnsure.add(key); return; }
       if (bundled.has(key)) {
         loading.add(key);
-        keptURL("scene-images/" + bundled.get(key)).then(url => {
-          if (!insetOff || !/^(bowler-end-plate|ground-.+-bowler-end)-/.test(key)) return loadPicture(key, url);
-          return loadPicture(key, url).finally(() => dropURL(url));
-        }).catch(ask);
+        keptURL("scene-images/" + bundled.get(key)).then((url) => loadPicture(key, url)).catch(ask);
       } else if (cached.has(key) && database) {
         loading.add(key);
-        loadCached(key).catch(ask);
+        loadCached(key).then((url) => loadPicture(key, url)).catch(ask);
       } else {
         wanted.add(key);
       }
@@ -1847,15 +1717,8 @@
     // A frame arrives before it is due: its pictures can start loading now.
     function prefetch(frame) {
       for (const op of frame.o) {
-        if (op[0] === "i") {
-          const key = op[3];
-          ensure(key);
-          // A dongle skips the inset. Only the full-match bowling camera
-          // needs these sheets. Start them at stance while the player
-          // chooses line and length, instead of decoding on the first hit.
-          if (!bowlingPrepared && on && !opening && /^(bowler-end-plate|ground-.+-bowler-end)-/.test(key) &&
-              (!options.innings || !options.innings())) startBowlingView();
-        } else if (op[0] === "A") {
+        if (op[0] === "i") ensure(op[3]);
+        else if (op[0] === "A") {
           // The Locker can change between the initial hello and the toss.
           if (announcedWear) selectFilmWear(op[6], op[7], op[9]);
           prepareFilm();
@@ -2004,15 +1867,7 @@
       if (!uploads.has(key)) noteIncomingPiece(key, false);
       if (isDressedPiece(key)) pieceMoved.set(key, performance.now());
       let upload = uploads.get(key);
-      if (!upload) {
-        // QR phones shrink walk-out photos to fit the channel. Hash keys have
-        // no dimensions, but the camera matrices still address the original art.
-        const validSide = n => Number.isInteger(n) && n > 0 && n <= 8192;
-        const size = !core.pictureSize(key) && validSide(message.w) && validSide(message.h)
-          ? { width: message.w, height: message.h } : null;
-        upload = { type: message.type, of: message.of, parts: [], count: 0, size };
-        uploads.set(key, upload);
-      }
+      if (!upload) { upload = { type: message.type, of: message.of, parts: [], count: 0 }; uploads.set(key, upload); }
       if (upload.parts[message.n] == null) { upload.parts[message.n] = message.d; upload.count += 1; }
       if (upload.count < upload.of) return;
       uploads.delete(key);
@@ -2023,11 +1878,11 @@
       // the page's thread (a script loop over it held the page up).
       fetch("data:" + type + ";base64," + data).then((response) => response.blob()).then((blob) => {
         const url = objectURL(blob);
-        return loadPicture(key, url, blob, upload.size).then(() => {
+        return loadPicture(key, url, blob).then(() => {
           noteIncomingPiece(key, true);
           if (isDressedPiece(key)) piecesHeld.add(key);
           counters.received += 1;
-          cacheImage(key, blob, upload.size);
+          cacheImage(key, blob);
           // Receiver 77: a picture the phone sends during the setup (a dyed
           // kit's piece) is warmed as the receiver's own are, not decoded at
           // the stadium's first frame.
@@ -2049,9 +1904,7 @@
       canvasTint.width = cut ? cut.width : image.naturalWidth || image.width;
       canvasTint.height = cut ? cut.height : image.naturalHeight || image.height;
       const t = canvasTint.getContext("2d");
-      const ratio = cut && cut.scale || 1;
-      const place = () => (cut ? t.drawImage(image, cut.x * ratio, cut.y * ratio, cut.w * ratio, cut.h * ratio,
-        cut.ox, cut.oy, cut.w, cut.h) : t.drawImage(image, 0, 0));
+      const place = () => (cut ? t.drawImage(image, cut.x, cut.y, cut.w, cut.h, cut.ox, cut.oy, cut.w, cut.h) : t.drawImage(image, 0, 0));
       place();
       t.globalCompositeOperation = "multiply";
       t.fillStyle = core.cssColor([color[0], color[1], color[2], 1000]);
@@ -2192,9 +2045,7 @@
             turn += took;
             if (turn < PACK_TURN_MS) { next(); return; }
             turn = 0;
-            // A covered walk-out still has no live ball to compete with.
-            // Keep yielding after each strip budget, just as on Cricket Home.
-            window.setTimeout(next, on && !coveredOpening() ? 4 * PACK_REST_MS : PACK_REST_MS);
+            window.setTimeout(next, on ? 4 * PACK_REST_MS : PACK_REST_MS);
           }).catch(fail);
         }
         next();
@@ -2238,13 +2089,10 @@
       if ((mask.naturalWidth || mask.width) !== (sheet.naturalWidth || sheet.width) || (mask.naturalHeight || mask.height) !== (sheet.naturalHeight || sheet.height))
         throw new Error("Mismatched batting mask");
     }
-    // Patterned kits used to read another 74 strips from two pictures before
-    // even the first hidden delivery. Unpack just the layers in this kit.
-    // An old TV or a missing file falls back to the original strip reader.
+    // The shared sheet's masks: the packed file, or on an older Chromecast (no DecompressionStream) and if the file fails,
+    // the pictures themselves, one at a time and in strips.
     function loadMasks(page, name, kind) {
-      const print = kind === "print";
-      const fallback = print ? "unpackedPrint" : "unpacked";
-      if (typeof window.DecompressionStream !== "function" || page[fallback] || (print && name !== "guard" && name !== "ready")) {
+      if (kind === "print" || typeof window.DecompressionStream !== "function" || page.unpacked) {
         const sheet = filmFile(name + "-" + kind + (kind === "gear" ? ".png" : ".webp"));
         queuePack(page, kind, (wanted) => keptURL(sheet).then(loadShotPage).then((image) => Promise.resolve().then(() => {
           if (!wanted()) return null;
@@ -2253,17 +2101,16 @@
         }).then((packed) => { if (packed && wanted()) page[kind] = packed; }).finally(() => { if (image.close) image.close(); })));
         return;
       }
-      const file = print ? "batting-guard/" + name + "-print.bin?v=196" : PACKED_FILE;
-      queuePack(page, print ? "printFile" : "masks", (wanted) => keptURL(file).then((url) => fetch(url)).then((response) => {
+      queuePack(page, "masks", (wanted) => keptURL(PACKED_FILE).then((url) => fetch(url)).then((response) => {
         if (!response.ok) throw new Error("Packed masks unavailable");
         return new window.Response(response.body.pipeThrough(new window.DecompressionStream("gzip"))).arrayBuffer();
       }).then((bytes) => {
         if (!wanted()) return;
-        const layers = print ? { print: core.readPackedPrint(bytes) } : core.readPackedMasks(bytes);
-        fitsSheet(page, print ? layers.print : layers.kit);
-        Object.assign(page, layers);
+        const masks = core.readPackedMasks(bytes);
+        fitsSheet(page, masks.kit);
+        Object.assign(page, masks);
       }).catch((error) => {
-        if (wanted()) { page[fallback] = true; report("gear", error); }
+        if (wanted()) { page.unpacked = true; report("gear", error); }
       }), true);
     }
     // A pose of a photograph not packed yet: its own few pixels, read from the sheet (copyDressing's tiles).
@@ -2300,9 +2147,9 @@
     // drawn in the whites, as every receiver did before.
     const dressed = new Map();
     const MAX_DRESSED = 96;
-    // Packed Ultra plan: 134 contact crops plus the same eight spare
+    // Packed Ultra plan: 120 contact crops plus the same eight spare
     // places for guard and follow-through. Keep other TVs unchanged.
-    const MAX_PACKED_DRESSED = 142;
+    const MAX_PACKED_DRESSED = 128;
     const maskSheets = new Map();
     function maskSheet(id) {
       const known = maskSheets.get(id);
@@ -2426,12 +2273,9 @@
       counters.dressed += 1;
     }
 
-    // The 22 extra pickup and follow-through crops use 615 KiB. Keep
-    // the existing guard and trial allowance on every receiver variant.
-    const EXTRA_STROKE_POSES = 22;
     function rememberDressed(id, made) {
       dressed.set(id, made);
-      while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED + EXTRA_STROKE_POSES : MAX_DRESSED)) {
+      while (dressed.size > (packsFilm() ? MAX_PACKED_DRESSED : MAX_DRESSED)) {
         const oldest = dressed.keys().next().value;
         const gone = dressed.get(oldest);
         dressed.delete(oldest);
@@ -2758,7 +2602,7 @@
     // receiver can keep one detailed take too. The phone never streams pixels.
     // A guard revision changes crop coordinates, pixels and Locker masks together.
     // A returning TV may still have the old HTTP or IndexedDB entry for each name.
-    const filmFile = file => "batting-v2/" + file + (file.includes("print") ? "?v=196" : "?v=163");
+    const filmFile = file => "batting-v2/" + file + "?v=163";
     const filmPictures = new Map();
     const filmErrors = new Set();
     // keptURL creates a fresh blob URL from IndexedDB. Reuse one per
@@ -2895,19 +2739,14 @@
       const needsGear = !!(gear || (colours && colours[2]));
       const clothes = needsCloth && filmMask(page, name, "kit");
       const gearMap = needsGear && filmMask(page, name, "gear");
-      const palette = core.filmPrints(look, gear, printTable);
-      // The two packed downloads are independent. Don't put a full
-      // network round trip for the print behind the equipment file.
-      if (packsFilm()) {
-        packPhoto(page);
-        if (palette && !page.print) loadMasks(page, name, "print");
-      }
+      if (packsFilm()) packPhoto(page);
       if ((needsCloth && !clothes) || (needsGear && !gearMap)) return null;
       if (!page.pixels && !packsFilm()) {
         try { page.pixels = readbackSource(page.image); }
         catch (error) { report("gear", error); return null; }
       }
-      const print = palette && (packsFilm() ? page.print : filmMask(page, name, "print"));
+      const palette = core.filmPrints(look, gear, printTable);
+      const print = palette && filmMask(page, name, "print");
       if (palette && !print && !page.printRetry && !page.printPackRetry) return null;
       return { clothes, gearMap, print, palette };
     }
@@ -3057,12 +2896,12 @@
     function contactsReady(page, wear) {
       return page.contacts && page.contacts.wear === wear && page.contacts.extended && !page.contacts.jobs.length;
     }
-    function contactJobs(page, wear, extended = opening) {
+    function contactJobs(page, wear) {
       const current = page.contacts && page.contacts.wear === wear ? page.contacts : null;
-      if (current && (!extended || current.extended)) return current.jobs;
+      if (current && (!opening || current.extended)) return current.jobs;
       const jobs = [];
-      const openingPoses = extended && packsFilm() ? new Set() : null;
-      page.contacts = { wear, jobs, extended };
+      const openingPoses = opening && packsFilm() ? new Set() : null;
+      page.contacts = { wear, jobs, extended: opening };
       const shots = ["straightDrive", "coverDrive", "onDrive", "pull"];
       if (packsFilm()) shots.push("loftedCoverDrive", "loftedOnDrive", "loftedStraightDrive", "sweep");
       // A second shot can start below 371 and end above 786. Prepare
@@ -3083,11 +2922,7 @@
         }
       }
       add(370, 560);
-      // The QR apps can't predict the opening delivery. A short ball can
-      // select a back-foot punch instead of a drive. Prepare the whole
-      // clip during positioning so that the field cut needs no mask reads.
-      if (options.onDemandFilm) add(0, 2000, ["backFootPunch"]);
-      if (extended) {
+      if (opening) {
         add(561, 786);
         // Leave room for the guard and follow-through.
         const drives = ["straightDrive", "coverDrive", "loftedCoverDrive"];
@@ -3096,19 +2931,12 @@
         // A first-ball yorker was still tinting the bat at the field cut.
         add(300, 1000, ["digOut"]);
         if (openingPoses) {
-          // iPhone 27889 resumed with a square drive, cover drive and cut.
-          // These can start at 138 and keep moving past contact until 2000.
-          // A cold colour operation cost up to 66 ms during that first pan.
-          add(180, 270, ["cut", "coverDrive"]);
-          add(1001, 2000, ["squareDrive", "coverDrive", "cut"]);
           // 27833 opened with a cut. On 27838 the swipe also said cut
           // but the film was a square drive from tick 202, then a pull
           // from 172. Their first unshared pose is at 180. The middle
           // of the pull is already queued. No additional trial delivery.
           add(300, 1000, ["cut"]);
-          // Easy camera chase on 27855 started with a bouncer. Include
-          // the punch from pickup through follow-through (431 KiB).
-          add(180, 1000, ["squareDrive", "backFootPunch"]);
+          add(180, 1000, ["squareDrive"]);
           add(180, 329, ["pull"]);
           add(914, 1000, ["pull"]);
         }
@@ -3131,32 +2959,17 @@
       dressedFilm(page, "ready", "batting-v2:" + shot + ":" + row[0] + ":ready",
         cut, wear.look, wear.gear, wear.style);
     }
-    // Between poses on the result screen: its own animation keeps its frames.
-    const NEXT_POSE_MS = 45;
-    function warmFirstContact(page, wear, spacing) {
-      if (!(options.onDemandFilm || options.cropLargeSheets || packsFilm()) || on) return;
-      // Use Cricket Home and positioning for the entire opening set. Don't
-      // spend any other sport's memory or start another queue on re-hello.
-      const early = packsFilm() && phoneWaitsSteady;
-      const jobs = contactJobs(page, wear, early);
-      const queue = page.contacts;
-      if (!jobs.length || queue.pending) return;
+    function warmFirstContact(page, wear) {
+      if (!(options.cropLargeSheets || packsFilm()) || on || (page.contacts && page.contacts.wear === wear)) return;
+      const jobs = contactJobs(page, wear);
       const generation = pictureLoadGeneration;
-      // A webOS launch can finish decoding the field with less than a second
-      // of positioning left. Yield between poses without sleeping through it.
-      const delay = spacing != null ? spacing : early ? 0 : options.onDemandFilm ? 8 : 45;
       function step() {
-        queue.pending = false;
         if (released || generation !== pictureLoadGeneration || filmReady !== page ||
-            matchWear !== wear || page.contacts !== queue || !cricketWanted || on || !jobs.length) return;
+            matchWear !== wear || !cricketWanted || on || !jobs.length) return;
         warmContact(page, wear, jobs);
-        if (jobs.length) schedule();
+        if (jobs.length) window.setTimeout(step, 45);
       }
-      function schedule() {
-        queue.pending = true;
-        window.setTimeout(step, delay);
-      }
-      schedule();
+      window.setTimeout(step, 45);
     }
 
     function warmFilmKit() {
@@ -3187,25 +3000,6 @@
         filmMask(filmReady, "ready", "kit");
         filmMask(filmReady, "ready", "gear");
       }
-    }
-
-    // Receiver 203. An innings evicts the opening's coloured strokes (156 poses, MAX_PACKED_DRESSED holds little more), and
-    // they were made again only once Play was pressed: 7.6 s of "Getting the TV ready" for another Nets on the Guest Room
-    // Ultra (A17, tester 27908). Make them while the result is up, once it has arrived, a pose at a time. A stadium that
-    // comes back on (the chase, a pause left) stops the queue, and setOn's own check then finds only what is missing.
-    const NEXT_OPENING_DELAY_MS = 1200;
-    let nextOpeningTimer = null;
-    function prepareNextOpening() {
-      if (nextOpeningTimer) window.clearTimeout(nextOpeningTimer);
-      nextOpeningTimer = null;
-      if (!packsFilm() || !phoneWaitsSteady) return;
-      nextOpeningTimer = window.setTimeout(() => {
-        nextOpeningTimer = null;
-        if (released || on || !cricketWanted || !senderUsesFilm || !matchWear || !filmReady || !filmReady.pixels ||
-            !shotKitReady() || (filmReady.contacts && filmReady.contacts.pending)) return;
-        filmReady.contacts = null;
-        warmFirstContact(filmReady, matchWear, NEXT_POSE_MS);
-      }, NEXT_OPENING_DELAY_MS);
     }
 
     // Decode the 4 MP WebP straight into the bitmap the TV keeps.
@@ -3410,9 +3204,7 @@
       hotSources.add(drawn.image);
       if (!cut) { c.drawImage(drawn.image, 0, 0, size.width, size.height); return; }
       const kx = size.width / cut.width, ky = size.height / cut.height;
-      const ratio = cut.scale || 1;
-      c.drawImage(drawn.image, cut.x * ratio, cut.y * ratio, cut.w * ratio, cut.h * ratio,
-        cut.ox * kx, cut.oy * ky, cut.w * kx, cut.h * ky);
+      c.drawImage(drawn.image, cut.x, cut.y, cut.w, cut.h, cut.ox * kx, cut.oy * ky, cut.w * kx, cut.h * ky);
     }
 
     function pictureSize(key) {
@@ -3610,6 +3402,11 @@
       // Receiver 67: a see-through one is cleared only where the last draw drew
       // (all else is already clear); a rehearsal's own canvas whole.
       const bounded = tune.dirty && tune.layers !== "full";
+      const drawn = rehearsing || opaqueCanvas || !bounded ? null : drawnInto();
+      if (opaqueCanvas) { ctx.fillStyle = "#0c1a17"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+      else if (rehearsing || !canvasDrawn || !bounded) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      else canvasDrawn.forEach((r) => ctx.clearRect(r[0], r[1], r[2] - r[0], r[3] - r[1]));
+      if (!rehearsing) canvasDrawn = null;
       ctx.imageSmoothingQuality = smoothing;
       const cover = coverIndex(frame);
       let from = 0;
@@ -3634,42 +3431,7 @@
       // Receiver 128: with the camera moving (the photo under everything drawn elsewhere than the draw before), no static
       // layer at all (cameraMoved).
       const panning = !rehearsing && cover >= 0 && cameraMoved(frame.o[cover], frame.o);
-      // The transparent renderer already limits clears. On an opaque Ultra,
-      // the ground and fielders occupy most of the canvas. If the very same
-      // layer is still underneath, restore only the old moving pixels from
-      // it. Keep full redraws for pans, weather changes, shade baked into
-      // the canvas, missing bounds and any uncertainty about the backing.
-      const keepField = opaqueCanvas && bounded && tune.cache && !rehearsing &&
-        tune.shade !== "canvas" && cover >= 0 && inCanvas && !panning;
-      const restore = keepField && canvasDrawn && fieldUnderPlay && fieldUnderPlay === staticLayer.keys &&
-        fieldPrefix(frame, from);
-      const previous = canvasDrawn;
-      if (!rehearsing) { canvasDrawn = null; fieldUnderPlay = null; }
-      let drawn = rehearsing || opaqueCanvas || !bounded ? null : drawnInto();
-      let rest;
-      if (restore) {
-        // Fractional coverage at a photo's edges must still blend with the
-        // stadium colour, never with last frame's batter or ball.
-        ctx.fillStyle = "#0c1a17";
-        for (const r of previous) {
-          const x = r[0], y = r[1], w = r[2] - x, h = r[3] - y;
-          ctx.fillRect(x, y, w, h);
-          ctx.drawImage(staticLayer.canvas, x, y, w, h, x, y, w, h);
-        }
-        staticLayer.hits++;
-        staticLayer.draws++;
-        staticLayer.ops += staticLayer.keys.length;
-        rest = { frame, from: from + staticLayer.keys.length, field: staticLayer.keys };
-      } else {
-        if (opaqueCanvas) { ctx.fillStyle = "#0c1a17"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-        else if (rehearsing || !previous || !bounded) ctx.clearRect(0, 0, canvas.width, canvas.height);
-        else previous.forEach((r) => ctx.clearRect(r[0], r[1], r[2] - r[0], r[3] - r[1]));
-        rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
-      }
-      if (keepField && rest.field) {
-        fieldUnderPlay = rest.field;
-        drawn = drawnInto();
-      }
+      const rest = panning && tune.pan ? skipStatic(frame, from) : drawStatic(frame, from, drawn);
       // A photo whose layer isn't decoded yet is drawn on the canvas, over
       // whichever layer was showing: never an empty frame.
       paint(ctx, rest.frame, rest.from, { s: scale, width: canvas.width, height: canvas.height, layers: null,
@@ -3755,11 +3517,9 @@
     function staticable(op) {
       const kind = op[0];
       if (op[2] && op[2] !== "source-over") return false;
-      // Clip and filter indices are local to the frame. Equal indices need
-      // not describe equal shapes, even for otherwise stationary artwork.
-      if (kind === "f") return !(op[7] >= 0 || op[8] >= 0);
-      if (kind === "s") return !(op[9] >= 0 || op[10] >= 0);
-      if (kind === "i") return !(op[5] >= 0 || op[6] >= 0) && !!images.get(op[3]);
+      if (kind === "f") return !(op[7] >= 0);
+      if (kind === "s") return !(op[9] >= 0);
+      if (kind === "i") return !(op[5] >= 0) && !!images.get(op[3]);
       return false;
     }
     // Which of a frame's commands the layer draws: each plain top-level
@@ -3891,26 +3651,6 @@
       staticLayer.key = canvas.width + "x" + canvas.height + "|" + staticLayer.keys.join("|");
       staticLayer.built += 1;
     }
-    // The short path only consumes an identical contiguous prefix. A blended
-    // frame can reuse command arrays for different poses, so never memoize
-    // their current contents. Leave the moving bowler, ball and live slot to
-    // paint(), in their original order.
-    function fieldPrefix(frame, from) {
-      if (!staticLayer.canvas || staticLayer.canvas.width !== canvas.width ||
-          staticLayer.canvas.height !== canvas.height || frame.o.length < from + staticLayer.keys.length) return false;
-      for (let i = 0; i < staticLayer.keys.length; ++i) {
-        const index = from + i;
-        let op = frame.o[index], fresh = !!frame.scratch;
-        if (fresh && frame.__from && frame.__to && frame.__from.o.length === frame.o.length) {
-          const a = frame.__from.o[index];
-          const b = frame.__to.o[frame.__pairs ? frame.__pairs[index] : index];
-          if (a === b) { op = a; fresh = false; }
-        }
-        if (!op || opKey(op, fresh) !== staticLayer.keys[i]) return false;
-      }
-      return true;
-    }
-
     function drawStatic(frame, from, drawn) {
       if (!tune.cache) { lastStaticKeys = null; lastCandidateKey = null; return { frame, from }; }
       staticLayer.draws += 1;
@@ -3929,10 +3669,6 @@
       const same = fresh ? new Array(frame.o.length).fill(null) : null;
       for (let index = from; index < frame.o.length; index += 1) {
         const op = frame.o[index];
-        // boxesOf stops here too. Never serialize the live/inset commands
-        // or the bowler and his moving shadow for a layer that cannot use them.
-        if (op[0] === "L" || op[0] === "l" || op[0] === "B" ||
-            (op[0] === "i" && /^bowler-\d+-/.test(op[3]))) break;
         if (op[0] !== "f" && op[0] !== "s" && op[0] !== "i") continue;
         if (blendedFrom) {
           const partner = pairs ? pairs[index] : index;
@@ -3990,8 +3726,7 @@
       const skip = new Set(used);
       const underTo = tune.under ? first : from;
       const rest = Object.assign({}, frame, { o: frame.o.filter((op, index) => index >= underTo && !skip.has(index)) });
-      const field = opaqueCanvas && used.every((index, i) => index === from + i) ? staticLayer.keys : null;
-      return { frame: rest, from: 0, field };
+      return { frame: rest, from: 0 };
     }
     function dropStaticLayer() {
       staticLayer.key = null;
@@ -4067,15 +3802,9 @@
         if (kind !== "f" && kind !== "s" && kind !== "i") { keys = null; break; }
         const plain = !(op[2] && op[2] !== "source-over") && !(filtersOf(batter, kind === "f" ? op[7] : kind === "s" ? op[9] : op[5]).blur > 0);
         // Receiver 114: written out once a command array (his unchanged pieces are the live batter before's arrays).
-        // A filmed guard moves its arm clip every camera update. Only
-        // commands using that clip change. Include the actual path, since
-        // a clip index can refer to different geometry in the next pose.
-        const clip = kind === "f" ? op[8] : kind === "s" ? op[10] : op[6];
-        keys[index] = !plain ? null : clip >= 0
-          ? opKey(op, false) + "\u0003" + JSON.stringify(batter.cl[clip])
-          : opKey(op, false);
+        keys[index] = plain ? opKey(op, false) : null;
       }
-      if (keys) keys.context = JSON.stringify(batter.fl);
+      if (keys) keys.context = JSON.stringify([batter.fl, batter.cl]);
       liveOpKeyCache.set(batter, keys);
       return keys;
     }
@@ -4656,32 +4385,15 @@
 
     // MARK: Loop
 
-    // The Cast SDK connection can survive a lost animation callback. Cancel
-    // its handle before rearming so a busy TV never runs two draw loops.
-    let drawRequest = 0, loopArmedAt = 0;
-    function armLoop(local) {
-      loopArmedAt = local;
-      drawRequest = window.requestAnimationFrame(frameLoop);
-    }
-    function expireBowling(local) {
-      if (lastBowlingFrame === null || local - lastBowlingFrame < BOWLING_SILENCE_MS) return false;
-      setOn(false);
-      // Show standby before arming resume. A subsequent real Home message
-      // cancels resume, so a late frame cannot reopen a closed match.
-      if (options.onBowlingTimeout) options.onBowlingTimeout();
-      bowlingPaused = true;
-      return true;
-    }
     function frameLoop() {
-      armLoop(performance.now());
+      window.requestAnimationFrame(frameLoop);
       if (!on) {
         if (rehearsal.wanted) rehearse(performance.now());
         // Receiver 77: the rest of the preload once the rehearsal is done.
         else if (preloadQueue.length && preloading < 3) pumpSome();
         return;
       }
-      const began = loopArmedAt;
-      if (lastBowlingFrame !== null && expireBowling(began)) return;
+      const began = performance.now();
       frameStep(began);
       counters.js += performance.now() - began;
     }
@@ -4766,8 +4478,6 @@
       }
       // A wide canvas the device can't keep up with narrows to 1280.
       if (plan.adaptive && canvas.width > core.CANVAS.narrow && rateWatch.tick(local, drew)) narrowCanvas();
-      const smaller = dongleWatch.frame(local, drew && !coldOn && !preparingOpening(local), plan, canvas.width);
-      if (smaller) narrowCanvas(smaller);
       if (h) renderHUD(h);
       settleGuard(local, drew);
       housekeeping(local);
@@ -4776,17 +4486,14 @@
     function housekeeping(local) {
       // Receiver 113: a picture that came in with the stadium on, warmed in this frame's spare time.
       if (lateWarm.length && tune.cold === 1) warmQueued(local);
-      // A quick Play can beat the first pose. Use the remaining budget
-      // behind the loading screen, at most three crops per frame. Never
-      // take a second turn from an expensive draw or a live delivery.
+      // Setup may have finished before a single shot was ready. Continue
+      // the same bounded queue one crop per spare frame, only during the
+      // opening hold. Never read a sheet for a speculative contact.
       if (opening && (trial || local - onAt < STEADY_COVER_MS) && cricketWanted && senderUsesFilm &&
           matchWear && packsFilm() && filmReady && filmReady.pixels && shotKitReady() &&
           performance.now() - local < LATE_WARM_IDLE_MS) {
         const jobs = contactJobs(filmReady, matchWear);
-        const limit = coveredOpening() ? 3 : 1;
-        for (let i = 0; i < limit && jobs.length && performance.now() - local < LATE_WARM_IDLE_MS; i++) {
-          warmContact(filmReady, matchWear, jobs);
-        }
+        if (jobs.length) warmContact(filmReady, matchWear, jobs);
       }
       // Receiver 77: the start's pictures still to come (the rest waits, restWaits).
       if (preloadQueue.length && preloading < 3) pumpSome();
@@ -4870,7 +4577,6 @@
           stats.openingPasses = trial.passes;
           stats.openingGap = trial.gap;
           stats.openingRate = trial.rate;
-          if (trial.tries.length) stats.openingTries = trial.tries.join(" ");
           if (trial.fallback) stats.openingFallback = 1;
           if (cutsToField()) stats.fieldCut = 1;
         }
@@ -4911,19 +4617,8 @@
     }
 
     function noteArrival(frame) {
-      if (bowlingPaused) {
-        setOn(true);
-        startBowlingView();
-      }
+      prefetch(frame);
       const local = performance.now();
-      if (on && local - loopArmedAt >= 750) {
-        if (drawRequest) window.cancelAnimationFrame(drawRequest);
-        armLoop(local);
-      }
-      if (lastBowlingFrame !== null) lastBowlingFrame = local;
-      // A frame in transit when Home cleared the field must not decode
-      // three full sheets again. A valid new scene owns its own preload.
-      if (!bowlingEnded) prefetch(frame);
       clock.noteArrival(frame.s, local);
       const due = clock.offset == null ? local : frame.s + clock.offset;
       counters.late.push(Math.max(0, local - due));
@@ -4958,16 +4653,6 @@
     }
 
     function setOn(value, firstBall = false) {
-      if (value) bowlingEnded = false;
-      else if (lastBowlingFrame !== null || bowlingPaused) bowlingEnded = true;
-      bowlingPaused = false;
-      if (!value || firstBall) {
-        // A cached bowler's-end frame must never be the held picture
-        // while the next innings waits for its first batting frame.
-        if (lastBowlingFrame !== null) shownFrame = null;
-        lastBowlingFrame = null;
-        if (bowlingPrepared) leaveBowlingView();
-      }
       if (value && holdChip) holdChip.hidden = true;
       holding = false;
       if (!!value && !on) {
@@ -4977,9 +4662,6 @@
         if (rehearsal.wanted || rehearsal.canvas) endRehearsal();
         wholeSent = false;
         opening = firstBall && phoneWaitsSteady;
-        // The live layer grows to fit a full swing. A new innings starts
-        // back at guard, so rebuild it there under cover, never mid-ball.
-        if (opening && packsFilm()) dropLiveLayer();
         // A completed preparation list only describes the previous innings.
         // Recheck it once on rematch, before trialStep can use contactsReady.
         if (opening && filmReady && filmReady.contacts && filmReady.contacts.extended) filmReady.contacts = null;
@@ -5013,8 +4695,6 @@
       // for the rest of the rehearsal, so the innings' stadium after it does not come on cold.
       const wentOff = on && !value;
       on = !!value;
-      if (wentOff && resumePrune) resumePrune();
-      if (wentOff) prepareNextOpening();
       if (wentOff && hasHello && !released && judgesWarmth() && !drawingWarm()) wantRehearsal(performance.now(), true);
       root.hidden = !on;
       document.body.dataset.scene = on ? "on" : "off";
@@ -5139,7 +4819,6 @@
             light: message.x && (message.x.light === 0 || message.x.light === 1) ? message.x.light : lightOption });
           maxCanvasWidth = plan.width;
           rateWatch.reset();
-          dongleWatch.reset();
           resize();
           if (["low", "medium", "high"].indexOf(message.smooth) >= 0) smoothing = message.smooth;
           setTune(message.x);
@@ -5159,15 +4838,15 @@
           announcedWear = Array.isArray(message.filmWear) && message.filmWear.length === 3;
           if (announcedWear) selectFilmWear(...message.filmWear);
           else selectFilmWear(null, null, null);
-          // prepareFilm can immediately reuse a decoded page on a new hello.
-          phoneWaitsSteady = message.steady === 1;
-          if (senderUsesFilm && cricketWanted) prepareFilm();
+          if (senderUsesFilm && selectedGame !== "pickleball") prepareFilm();
           helloGround = groundKey(message.ground);
           // Receiver 85: a phone's new connection sends its pieces anew (Android every cast): each a new look's again.
           piecesHeld.clear();
           helloViews = Array.isArray(message.views) ? message.views : null;
           helloPieces = new Set(Array.isArray(message.pieces)
             ? message.pieces.slice(0, 40).filter((key) => typeof key === "string" && key.length <= 120 && isDressedPiece(key)) : []);
+          // Receiver 65: the phone holds its first ball until the TV draws steadily.
+          phoneWaitsSteady = message.steady === 1;
           steadyWatch.reset();
           wantRehearsal();
           if (readyToAnswer) answerHello(); else pendingHello = true;
@@ -5194,10 +4873,8 @@
           clock.set(message.o);
           break;
         case "scene":
-          if (message.on === 1 && message.firstBall === 1) finishBowling();
           selectStadiumLook(message.on === 1 ? message.lookPieces : null);
           setOn(message.on === 1, message.firstBall === 1);
-          if (message.on === 1 && message.bowling === 1) startBowlingView();
           break;
         case "f": {
           // Receiver 115: its references to a frame before put back (ready.refs).
@@ -5349,16 +5026,12 @@
         .catch(() => null)
       : Promise.resolve();
 
-    // Start the fonts above in parallel. Neither the capabilities reply nor
-    // stadium image decoding draws text. A slow font must not hold back both
-    // until the phone retries its greeting (1.5 s). Offline films still wait.
+    // The phone waits 8 s for `ready` (iOS) and then plays without the
+    // stadium. A slow TV on a crowded Wi-Fi must not spend that on its fonts
+    // or its cache: each gets at most a couple of seconds before the answer.
     const atMost = (promise, ms) => Promise.race([promise, new Promise((ok) => window.setTimeout(ok, ms))]);
-    const { pictures: manifestLoaded, catalog, kept, all: bundledLoaded } = loadBundled();
-    // A locked IndexedDB or stalled DEPLOYED.json used to cost the phone
-    // 2–4 s even when every picture was already in the site catalog. Race
-    // only the optional cache hints. Keep the full manifest grace and never
-    // send a second ready or switch the selected game on a late cache hit.
-    Promise.all([atMost(catalog, 4000), atMost(kept, 250), atMost(openCache(), 250)]).then(() => {
+    const { pictures: manifestLoaded, all: bundledLoaded } = loadBundled();
+    Promise.all([atMost(bundledLoaded, 4000), atMost(openCache(), 2000), atMost(fontsReady, 1500)]).then(() => {
       readyToAnswer = true;
       if (pendingHello) { pendingHello = false; answerHello(); }
       // Receiver 60: the pictures start loading as soon as the page is up,
@@ -5374,7 +5047,7 @@
         else if (!options.noPreload) preloadBundled();
       });
     });
-    armLoop(performance.now());
+    window.requestAnimationFrame(frameLoop);
     // A browser's page (a test's pretend page has no PerformanceObserver and no end).
     if (window.PerformanceObserver) lagTick();
 
@@ -5411,9 +5084,10 @@
       bitmaps.forEach((bitmap) => { try { if (bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       bitmaps.clear();
       // The atlases too (loaded again after a hello).
-      lastBowlingFrame = null;
-      bowlingPaused = bowlingPrepared = false;
-      sheets.forEach(releaseAtlas);
+      sheets.forEach((sheet) => {
+        try { if (sheet.bitmap && sheet.bitmap.close) sheet.bitmap.close(); } catch (error) { /* gone */ }
+        sheet.bitmap = null; sheet.image = null; sheet.promise = null; sheet.warmed = false;
+      });
       const empty = (target) => { try { if (target && target.getContext) { target.width = 0; target.height = 0; } } catch (error) { /* gone */ } };
       layers.forEach(empty);
       layers.length = 0;
@@ -5490,7 +5164,6 @@
     function bringBackForGame() {
       if (!setAside || released) return;
       setAside = false;
-      if (resumePrune) resumePrune();
       if (window.RallycadeDye) window.RallycadeDye.prepare();
       resize();
       // Warm again as a fresh cast's stadium is: the rehearsal from the start, the cover over a stadium still cold.
@@ -5508,7 +5181,8 @@
     function keptFile(path) {
       return atMost(bundledLoaded, 4000).then(() => keptURL(path)).catch(() => path);
     }
-    return { NAMESPACE, handle, report, setOn, finishBowling, renderHUD, drawFrame, keptFile, get busy() { return preloading > 0 && !released; }, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
+
+    return { NAMESPACE, handle, report, setOn, renderHUD, drawFrame, keptFile, playRecording, playRecordingAt, snapshot, timeline, clock, live, images, bitmaps, release, selectGame,
       get cricketWanted() { return cricketWanted; },
       pictures, counters, tune, setTune, warmed, staticLayer, get panned() { return pannedDraws; }, liveLayer, liveRuns, get dressing() { return dressingWasOn; }, holdLast, get holding() { return holding; }, get hasFrame() { return !!shownFrame; },
       // Receiver 77: how the rehearsal and the preload stand (tests and the bench's probe).

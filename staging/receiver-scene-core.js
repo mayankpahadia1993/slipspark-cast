@@ -339,36 +339,27 @@
   // The shared sheet's two masks packed ahead, as one file (scripts/stroke-clips/pack-cast-masks.cjs, gzipped): seven
   // words (PACKED_MASKS, width, height, then each mask's runs and pixels). RCM2 stores each mask as starts, runs,
   // 256 RGBA colours and one byte per pixel. Only the current pose is expanded. RCM1 keeps its direct RGBA view.
-  // RCP2 stores one 13-bit swatch per retained pixel. copyPackedFrame widens
-  // it directly into the red and green bytes that filmClothing samples.
-  const PACKED_MASKS = 0x324d4352, PACKED_PRINT = 0x32504352;
-  function readPackedMasks(buffer) { return readPackedLayers(buffer, false); }
-  function readPackedPrint(buffer) { return readPackedLayers(buffer, true); }
-  function readPackedLayers(buffer, print) {
-    const head = print ? 5 : 7;
-    if (buffer.byteLength < head * 4) throw new Error("Not packed masks");
-    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, head);
-    const valid = print ? magic === PACKED_PRINT : magic === PACKED_MASKS || magic === 0x314d4352;
+  const PACKED_MASKS = 0x324d4352;
+  function readPackedMasks(buffer) {
+    if (buffer.byteLength < 28) throw new Error("Not packed masks");
+    const [magic, width, height, ...counts] = new Uint32Array(buffer, 0, 7);
     const starts = (height + 1) * 2;
-    const indexed = magic !== 0x314d4352;
-    const layerWords = (runs, length) => starts + runs +
-      (print ? Math.ceil(length / 2) : indexed ? 256 + Math.ceil(length / 4) : length);
-    const size = head + layerWords(counts[0], counts[1]) + (print ? 0 : layerWords(counts[2], counts[3]));
-    if (!valid || !width || !height || buffer.byteLength !== 4 * size) throw new Error("Not packed masks");
-    let at = head * 4;
+    const indexed = magic === PACKED_MASKS;
+    const pixelWords = (length) => indexed ? 256 + Math.ceil(length / 4) : length;
+    if ((!indexed && magic !== 0x314d4352) || !width || !height ||
+        buffer.byteLength !== 4 * (7 + starts * 2 + counts[0] + pixelWords(counts[1]) + counts[2] + pixelWords(counts[3])))
+      throw new Error("Not packed masks");
+    let at = 28;
     const words = (length) => { const part = new Uint32Array(buffer, at, length); at += length * 4; return part; };
     const mask = (runs, pixels) => {
       const strip = { starts: words(starts), runs: words(runs) };
-      if (print) {
-        strip.data = new Uint16Array(buffer, at, pixels);
-      } else if (indexed) {
+      if (indexed) {
         strip.palette = words(256);
         strip.data = new Uint8Array(buffer, at, pixels);
         at += Math.ceil(pixels / 4) * 4;
       } else strip.data = words(pixels);
       return { width, height, rows: height, strips: [strip] };
     };
-    if (print) return mask(counts[0], counts[1]);
     return { kit: mask(counts[0], counts[1]), gear: mask(counts[2], counts[3]) };
   }
 
@@ -389,7 +380,7 @@
     for (const id of Object.keys(catalog)) {
       const item = catalog[id];
       if (!pieces.includes(item.wire)) continue;
-      if (!palette) palette = new Uint32Array(8192);
+      if (!palette) palette = new Uint32Array(256);
       palette.set(item.swatches, item.start);
     }
     return palette;
@@ -423,18 +414,9 @@
       smoothGuardSleeves(cloth, guardWidth, cloth.length / (4*guardWidth));
     }
     for (let i = 0; i < cloth.length; i += 4) {
-      const paint = print && palette[print[i] | ((print[i+1] & 31) << 8)];
+      const paint = print && palette[print[i]];
       if (paint) {
         const slot = paint >>> 24;
-        // 1..4 are lit materials. Higher values are straight-alpha light,
-        // baked solely into empty pixels around the Inferno blade.
-        if (slot > 4 && !rgba[i+3]) {
-          rgba[i] = (paint >>> 16) & 255;
-          rgba[i+1] = (paint >>> 8) & 255;
-          rgba[i+2] = paint & 255;
-          rgba[i+3] = slot;
-          continue;
-        }
         const luma = (299*rgba[i] + 587*rgba[i+1] + 114*rgba[i+2]) / 1000;
         const scale = slot === 1 ? Math.max(0.17, (luma/227 - 1)*1.62 + 1)
           : slot === 2 ? 1 : slot === 3 ? Math.min(1, luma/238)*1.13 : luma/192;
@@ -631,21 +613,19 @@
   // Trace both edges of the blade past the front pad. At the higher lifts
   // keep the near elbow inside the moving sleeve, overlapping the shirt.
   // A straight cut here carries a sliver of kit away from the planted body.
-  // Keep the full collar and shoulder on the fixed shirt. The raised
-  // sleeves overlap it along the fabric folds, below the neckline.
   const GUARD_OUTLINES = [
-    [0,0,118,0,118,74,99,76,94,81,87,89,75,99,70,104,67,109,64,115,58,124,54,134,57,139,31,131,0,116],
+    [0,0,118,0,118,53,96,59,83,80,72,95,64,109,56,126,54,134,57,139,31,131,0,116],
     [0,116,29,122,34,124,53,132,55,138,70,146,82,158,108,166,121,171,121,312,0,312],
-    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,284,81,312,58,312,62,274,67,255,70,235,72,204,75,201,81,200,88,178,86,177,82,175,79,172,78,166,78,157,70,147,65,137,65,120,68,113,67,108,67,105,67,88],
-    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,97,206,90,235,82,284,82,312,58,312,62,276,67,255,71,234,73,205,77,201,82,201,89,179,85,177,81,175,80,172,79,165,79,158,70,145,66,132,66,120,69,115,69,111,67,106,67,88],
-    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,283,81,312,57,312,61,277,67,255,69,235,72,205,75,201,81,199,88,177,83,175,80,173,78,170,78,157,70,146,65,137,65,120,67,115,67,109,66,103,67,88],
-    [65,78,68,68,73,62,81,60,89,61,95,65,103,73,119,106,119,203,97,204,91,235,83,284,83,312,59,312,63,276,67,259,71,234,74,204,77,199,82,199,89,178,85,176,81,174,79,171,79,156,68,144,64,133,63,121,65,118,64,115,63,113,64,109,65,102,66,89],
-    [62,79,61,70,62,63,66,57,72,55,80,55,85,58,90,63,98,67,120,106,120,204,101,205,93,251,89,283,89,307,66,307,70,270,76,226,78,202,80,196,85,195,91,176,86,174,82,172,79,169,78,155,67,143,63,133,60,126,60,122,59,118,59,111,62,97],
-    [57,84,55,74,56,65,59,60,64,55,71,53,77,54,83,60,89,65,98,69,120,105,120,242,104,243,101,306,75,306,78,268,82,227,83,197,89,193,94,174,88,173,83,171,82,168,81,162,80,153,69,141,63,132,60,127,56,121,56,114,57,103],
-    [51,85,50,74,53,66,58,60,64,56,71,53,76,54,81,61,86,66,91,68,98,69,130,103,130,276,99,274,92,202,92,180,98,179,100,173,97,172,93,172,89,170,87,166,85,160,84,153,83,150,71,142,62,134,55,131,51,129,50,126,50,119,52,108],
-    [46,86,46,78,50,71,55,63,60,59,65,56,71,55,75,57,80,64,85,67,91,68,98,69,138,100,138,241,111,241,104,204,96,170,86,151,84,143,69,138,58,133,50,129,46,127,45,124,46,117,47,104],
-    [39,88,42,82,46,76,52,70,58,65,64,62,70,61,74,62,77,65,82,67,90,68,98,70,139,86,139,166,97,164,83,150,81,134,66,130,55,128,46,125,40,122,38,120,37,116,38,106],
-    [33,94,35,88,39,82,44,76,50,70,57,65,64,62,69,61,73,62,78,66,84,68,91,69,98,72,135,88,135,157,83,157,78,124,63,123,49,120,41,117,35,113,32,110,32,108,32,102],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,284,81,312,58,312,62,274,67,255,70,235,72,204,75,201,81,200,88,177,85,175,80,171,79,157,70,147,65,137,65,120,68,113,67,108,67,105,67,88],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,97,206,90,235,82,284,82,312,58,312,62,276,67,255,71,234,73,205,77,201,82,201,89,178,81,172,79,158,70,145,66,132,66,120,69,115,69,111,67,106,67,88],
+    [66,78,69,68,74,62,82,60,89,61,95,65,103,73,118,106,118,205,96,206,89,235,81,283,81,312,57,312,61,277,67,255,69,235,72,205,75,201,81,199,88,176,80,170,79,157,70,146,65,137,65,120,67,115,67,109,66,103,67,88],
+    [65,78,68,68,73,62,81,60,89,61,95,65,103,73,119,106,119,203,97,204,91,235,83,284,83,312,59,312,63,276,67,259,71,234,74,204,77,199,82,199,89,177,81,171,79,156,68,144,64,133,63,121,65,118,64,115,63,113,64,109,65,102,66,89],
+    [62,79,65,69,71,62,80,60,89,61,95,65,103,73,120,106,120,204,101,205,93,251,89,283,89,307,66,307,70,270,76,226,78,202,80,196,85,195,91,174,82,168,81,155,67,143,63,133,60,126,60,122,59,118,59,111,62,97],
+    [57,84,60,74,65,66,72,63,80,62,88,64,98,71,120,105,120,242,104,243,101,306,75,306,78,268,82,227,83,197,89,193,94,171,84,165,83,153,69,141,63,132,60,127,56,121,56,114,57,103],
+    [51,85,55,75,60,68,68,64,78,63,88,65,98,71,130,103,130,276,99,274,92,202,92,180,97,177,99,168,91,164,89,151,71,142,62,134,54,131,50,129,50,126,50,119,52,108],
+    [46,86,49,76,55,69,63,65,74,64,88,66,98,71,138,100,138,241,111,241,104,204,96,170,86,151,84,143,69,138,56,131,45,126,47,117,47,104],
+    [39,88,43,79,50,72,60,68,73,66,87,67,98,72,139,86,139,166,97,164,83,150,81,134,66,130,55,127,48,124,39,120,38,116,38,106],
+    [33,91,37,84,43,78,52,72,65,68,84,68,98,72,135,88,135,157,83,157,78,124,63,123,49,120,42,116,35,113,32,108,32,102],
   ];
 
   function plantedGuard(entry, shot, tick, follow) {
@@ -665,13 +645,8 @@
   function guardPiece(ops, clips, alpha, m, tile, index, angle = 0, lift = 0) {
     const r = tile.row, sx = r[7]/(10000*r[3]), sy = r[8]/(10000*r[4]);
     const c = Math.cos(angle), s = Math.sin(angle);
-    // The near shoulder moves back through the final four lift photos.
-    // Turn around the sleeve in that pose and taper the extra wrist lift
-    // so the raised sleeve cannot climb over the back of the shirt.
-    const turn = Math.max(0, index-7)/4;
-    const cx = .022-.070*turn, cy = .203+.015*turn;
-    const x = r[5]/10000-cx, y = r[6]/10000-cy;
-    const px = cx+c*x-s*y, py = cy+lift*(1-.75*turn)+s*x+c*y;
+    const x = r[5]/10000-.022, y = r[6]/10000-.203;
+    const px = .022+c*x-s*y, py = .203+lift+s*x+c*y;
     const a = sx*(m[0]*c+m[2]*s), b = sx*(m[1]*c+m[3]*s);
     const u = sy*(m[2]*c-m[0]*s), v = sy*(m[3]*c-m[1]*s);
     const tx = m[4]+(m[0]*px+m[2]*py)/1000, ty = m[5]+(m[1]*px+m[3]*py)/1000;
@@ -1490,10 +1465,9 @@
   // localStorage and one IndexedDB. Served from a folder named `staging` it
   // keeps its own names, so a test on it never narrows production's canvas
   // or fills production's picture cache. Production keeps the names it has
-  // always had. `lab/` (Dec 29 2026, the unpublished "RallyCade Lab" app, our
-  // own registered TVs only) keeps its own the same way.
+  // always had.
   function storageNames(pathname) {
-    const folder = /\/(staging|lab)\/[^/]*$/.exec(String(pathname || "")), suffix = folder ? "-" + folder[1] : "";
+    const suffix = /\/staging\/[^/]*$/.test(String(pathname || "")) ? "-staging" : "";
     // Receiver 77: `kept`, the receiver's own pictures kept on the TV (receiver-scene.js keptURL).
     return { canvas: "rallycade-scene-canvas" + suffix, pictures: "rallycade-scene" + suffix, kept: "rallycade-receiver-pictures" + suffix };
   }
@@ -1592,39 +1566,12 @@
         if (lastDrew !== null && now - lastDrew < 1000) samples.push(now - lastDrew);
         lastDrew = drew ? now : null;
         if (samples.length < batch) return false;
-        // An Ultra can miss every third refresh for several seconds and
-        // still have a 33 ms median. Cap the contribution of a single hitch
-        // so a cold picture alone cannot trigger the smaller canvas.
-        const uneven = options && options.uneven &&
-          samples.reduce((total, gap) => total + Math.min(100, gap), 0) > slowest * samples.length;
-        strikes = (uneven || percentile(samples, 0.5) > slowest) ? strikes + 1 : 0;
+        strikes = percentile(samples, 0.5) > slowest ? strikes + 1 : 0;
         samples = [];
         return strikes >= strikesToDrop;
       },
       reset() { samples = []; strikes = 0; lastDrew = null; }
     };
-  }
-
-  // Locker layers can saturate an Ultra even at 720p. A sustained run of
-  // slow *display* ticks during continuous play is different from a slow
-  // sender, a paused game or one cold picture. Keep the phone's pace and
-  // the original sheets. A fresh cast always tries 720p again.
-  function createDongleWatch(options) {
-    const rate = createRateWatch({ minFps: 22, strikes: 3, uneven: options && options.uneven });
-    let last = null;
-    function reset() { last = null; rate.reset(); }
-    function frame(now, drew, plan, width) {
-      if (!drew || !plan || !plan.light || plan.weak || plan.why === "asked" || width <= 960 || width > CANVAS.narrow) {
-        if (last !== null) reset();
-        return null;
-      }
-      if (last !== null && now - last >= 250) reset();
-      last = now;
-      if (!rate.tick(now, true)) return null;
-      reset();
-      return { width: 960, adaptive: false, why: "slow-dongle", weak: false, light: true };
-    }
-    return { frame, reset };
   }
 
   // MARK: Steady before the first ball (receiver 65)
@@ -1677,15 +1624,6 @@
     if ("fps" in out) { out.wfps = out.fps; delete out.fps; }
     if ("gap" in out) { out.wgap = out.gap; delete out.gap; }
     return out;
-  }
-
-  // Whether an attempt at the opening's hidden shot (receiver 166) lets play begin: `pass` 1 is the whole delivery, later
-  // ones the contact and the field's cut again. The first asks for the rate too. A retry looks for the freeze alone
-  // (receiver 204): a Chromecast Ultra drew it with no gap over 84 ms and was sent round again for running at 22, up to
-  // 4.5 s of "Getting the TV ready", though its best is 24-26 and the steady window that follows asks for 25 by itself.
-  const OPENING = Object.freeze({ maxGap: 100, fps: 24, retryFps: 20 });
-  function openingSmooth(pass, gap, fps) {
-    return gap <= OPENING.maxGap && fps >= (pass > 1 ? OPENING.retryFps : OPENING.fps);
   }
 
   function createSteadyWatch(options) {
@@ -1980,8 +1918,8 @@
   return {
     isWeakDongle, isLightDongle, drawsInset, storageNames, STAGE, MAX_BLEND_GAP, MAX_STEP, CANVAS, resolveBatting, normalizeFrame, plainFrame, expandInset, shapeKey, opShape, viewOf, matchOps, blendMatched, blendMatchedInto,
     blendFrames, blendFramesInto, cloneFrame, createTimeline, createClock,
-    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, createDongleWatch, STEADY, createSteadyWatch, OPENING, openingSmooth, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
-    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, PACKED_PRINT, readPackedPrint, GRIP_OPACITY, GRIP_SHADE,
+    percentile, debugLine, tracePath, cssColor, pictureSize, canvasPlan, canvasWidth, createRateWatch, STEADY, createSteadyWatch, createLiveLayer, hasLiveSlot, poseAge, poseAhead,
+    filterParts, opBounds, layerEnd, clipsWholeStage, mergeRects, overStrip, readLook, lookColours, filmStyle, filmPrints, dyeFrame, filmClothing, copyAtlasFrame, KEPT_PHOTO, KEPT_MASK, packRows, copyPackedFrame, PACKED_MASKS, readPackedMasks, GRIP_OPACITY, GRIP_SHADE,
     readGear, gearColours, GEAR_HELMET_OPACITY, GEAR_FINISH_OPACITY, GEAR_STICKER, WARM_REPORT_MS, warmReport,
     CREATOR_KIT, wearsCreatorKit, polishColour, farStripes, sameValue, shareOps, opsShared, createRefBook, encodeRefs, REF_FRAMES
   };
