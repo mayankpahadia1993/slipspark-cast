@@ -5,10 +5,24 @@
     return Array.isArray(a) && a.length === 5 && a.every((v,i) =>
       Number.isInteger(v) && v >= (i ? 0 : -1) && v <= [127,4,4,6,1][i]);
   }
+  // Rackets use the pose coordinates and colours alone.
+  function needsImage(w) { return w[0] >= 0 || w[1] > 0 || w[2] > 0; }
+  // Each phone frame has its own array. Reuse the painter until a value
+  // changes or a different sheet arrives, including after a late decode.
+  function painter() {
+    let wear, source, sheet, current;
+    return (w, art, image) => {
+      if (!current || source !== art || sheet !== image || !w.every((v,i) => v === wear[i])) {
+        current = root.BadmintonLooks.make(w, art, image);
+        wear = w; source = art; sheet = image;
+      }
+      return current;
+    };
+  }
   function make(w, art, image) {
-    if (!valid(w) || !art || !image) return null;
+    if (!valid(w) || !art || (!image && needsImage(w))) return null;
     const [look, kit, shuttle, racket, quiet] = w;
-    const scale = image.width / art.size[0], vertical = image.height / art.size[1];
+    const scale = image && image.width / art.size[0], vertical = image && image.height / art.size[1];
     function draw(ctx,a,x,y,width,height) {
       if (!a) return;
       ctx.drawImage(image, a[0]*scale,a[1]*vertical,a[2]*scale,a[3]*vertical,
@@ -58,6 +72,6 @@
       }
     };
   }
-  root.BadmintonLooks = {valid,make};
+  root.BadmintonLooks = {valid,needsImage,painter,make};
   if (typeof module === "object" && module.exports) module.exports = root.BadmintonLooks;
 })(typeof globalThis === "undefined" ? this : globalThis);

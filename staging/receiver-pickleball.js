@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 227;
+  const RECEIVER_VERSION = 221;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -110,6 +110,11 @@
       opaque = true;
       return context;
     }
+    // Until the first court, match the off state of a returning game.
+    // An unused 1280 × 720 surface costs 3.5 MiB at cricket's rematch.
+    // sizeCanvas restores the plan at the first warm or draw. Weak
+    // dongles keep their opaque court as the backing photograph.
+    if (options.waitForGame && !weak) { canvas.width = 0; canvas.height = 0; }
     let ctx = weak ? opaqueContext(canvas) : canvas.getContext("2d");
     if (weak && root && root.dataset) root.dataset.weak = "1";
     // Each hello starts from the TV's own plan; the bench's `x.weak` changes it. A canvas's alpha is fixed once it has a
@@ -139,10 +144,11 @@
     const pictures = new Map(); // sheet -> {image, scale, loaded}
     let plate = null;
     let look = "man", lookLoadedAt = null, helloAt = null, debug = false;
-    let named = [];
+    let named = [], helloSheets = [];
+    let loadPass = 0;
     let view = "off", readyWords = null, resultWords = null;
     let drawn = false, raf = 0, running = false;
-    let canvasPx = 1280;
+    let canvasPx = canvas.width;
     let lastDrawn = null; // bounds drawn last frame, stage points
     let pushShown = "";
     const stats = { draws: [], drawMs: [], frames: 0, missing: 0, since: now(), lastDraw: null };
@@ -253,6 +259,7 @@
       ctx.globalAlpha = WARM_ALPHA;
       for (let n = 0; n < warmEach && warmQueue.length; n += 1) {
         const name = warmQueue.shift();
+        mark("warm " + name);
         try {
           if (name === "plate" || name === "tall") {
             const image = name === "tall" ? canvasTall : canvasPlate;
@@ -369,41 +376,179 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
-    function dress(image, print) {
+    // Dec 31 2026, bench switches only (the hello's `x`, off for every phone). An Ultra on 188 and 221 stopped answering
+    // between a match's outfit loading and its first court: 4 times of 4 with coloured sheets, which are canvases, and
+    // never with a plain outfit, whose sheets are images. `x.outfit: "image"` keeps a coloured sheet as an image too,
+    // which the TV may drop and decode again. `x.marks: 1` says each step of the start before it is taken.
+    // Receiver 226: the marks put one 38.7 s stall inside the frames that first draw the coloured sheets. A canvas nobody
+    // has drawn yet may still hold its whole recipe (the photograph and every layer), so the first frames would colour all
+    // seven at once. `x.outfit: "flush"` reads one pixel of each as it is made, so each is coloured there and then.
+    let outfitImages = false, outfitFlush = false, marks = false;
+    function mark(w) { if (marks) send({ t: "mark", w, at: Math.round(now()) }); }
+    function asImage(canvas) {
+      if (!outfitImages || !canvas.toBlob) return canvas;
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.95)).then((blob) => {
+        if (!blob) return canvas;
+        const url = URL.createObjectURL(blob);
+        return loadImage(url).then((image) => {
+          URL.revokeObjectURL(url);
+          if (!image || image.naturalWidth !== canvas.width) return canvas;
+          canvas.width = canvas.height = 0;
+          return image;
+        });
+      }).catch(() => canvas);
+    }
+    // The packaged TV uses embedded data URLs for these images so file
+    // origins can read their pixels. Keep at most one map alive at a time.
+    async function printPixels(name) {
+      const path = "prints/" + name + ".webp";
+      const embedded = window.motionBatting && window.motionBatting["pickleball/" + path];
+      const image = await loadImage(embedded || base + path + "?v=" + RECEIVER_VERSION);
+      if (!image) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      return { canvas, c, pixels: c.getImageData(0, 0, canvas.width, canvas.height) };
+    }
+    async function mappedInk(print) {
+      const tile = async (name) => {
+        if (!name) return null;
+        const image = await printPixels("ink-" + name);
+        return image && image.pixels.width === 256 && image.pixels.height === 256 ? image.pixels.data : null;
+      };
+      const outfit = await tile(print.tiles.outfit), paddle = await tile(print.tiles.paddle);
+      const map = await printPixels("map-" + print.asset);
+      if (!map) return null;
+      core.paintMap(map.pixels.data, outfit, paddle);
+      map.c.putImageData(map.pixels, 0, 0);
+      return map.canvas;
+    }
+    // The outfit's and the paddle's layers at a dongle's own size, or null when any is missing.
+    async function smallLayers(print) {
+      const tiles = print.tiles || {};
+      const names = print.layers.concat([tiles.outfit, tiles.paddle].filter(Boolean).map((key) => print.asset + "-" + key));
+      const inks = await Promise.all(names.map((name) => loadImage(base + "prints/small/" + name + ".webp?v=" + RECEIVER_VERSION)));
+      return inks.every(Boolean) ? inks : null;
+    }
+    function dress(image, print, entry, compact) {
       if (!image || !print) return image;
+      const current = () => pictures.get(entry.name) === entry;
       const work = printing.then(async () => {
+        if (!current()) return null;
         const canvas = document.createElement("canvas");
-        canvas.width = image.width;
-        canvas.height = image.height;
+        // 27857, Living Room and Guest Ultras. The load completed,
+        // then the TV stopped responding on the first warm draws. A
+        // photo can be discarded. Seven print canvases pin 23.6 MiB.
+        // Fit even a reused, full-size setup photo to the small sheet
+        // (8.5 MiB for all seven) without changing its stage geometry.
+        canvas.width = compact ? compact.size[0] : image.width;
+        canvas.height = compact ? compact.size[1] : image.height;
         const c = canvas.getContext("2d");
-        c.drawImage(image, 0, 0);
+        c.drawImage(image, 0, 0, canvas.width, canvas.height);
         c.globalCompositeOperation = "source-atop";
-        for (const layer of print.layers) {
-          const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
-          if (ink) c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+        // Dec 30 2026 (hsfra704, as esdk88tt and cx7h5pdz before): a dongle colouring the newer outfits itself read seven
+        // 6 MB maps back over 7 to 11 s, then stopped answering on its first draws. It has every layer at its own size,
+        // already coloured (court-prints-small.cjs). One that does not come is made from the full-size art, as before.
+        const ready = compact ? await smallLayers(print) : null;
+        if (!current()) { canvas.width = canvas.height = 0; return null; }
+        for (const ink of ready || []) {
+          c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+          if (ink.removeAttribute) ink.removeAttribute("src");
         }
-        return canvas;
+        for (const layer of ready ? [] : print.layers) {
+          const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
+          if (!current()) { canvas.width = canvas.height = 0; return null; }
+          if (ink) {
+            c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+            if (compact && ink.removeAttribute) ink.removeAttribute("src");
+          }
+        }
+        if (print.tiles && !ready) {
+          const ink = await mappedInk(print);
+          if (!current()) { canvas.width = canvas.height = 0; return null; }
+          if (ink) {
+            c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+            ink.width = ink.height = 0;
+          }
+        }
+        // Only a successful print changes scale. If composition failed,
+        // the fallback photograph still has its original resolution.
+        if (compact) {
+          entry.scale = compact.scale;
+          if (image.removeAttribute) image.removeAttribute("src");
+        }
+        if (outfitFlush) c.getImageData(0, 0, 1, 1);
+        const kept = await asImage(canvas);
+        mark("outfit " + entry.name + " " + (kept !== canvas ? "image" : outfitFlush ? "flush" : "canvas"));
+        return kept;
       }).catch(() => image);
       printing = work.then(() => {});
       return work;
     }
-    function loadSheet(name) {
+    // An equipped match replaces the setup's plain sheets. In particular,
+    // seven full-size near-player sheets are ~25 MB on an Ultra. A second
+    // set must not stay alive and take up slots in the match's warm queue.
+    function discardSheet(entry) {
+      const image = entry.image;
+      pictures.delete(entry.name);
+      if (!image) return;
+      if (image.close) {
+        const at = pinned.indexOf(image);
+        if (at >= 0) {
+          pinned.splice(at, 1);
+          pinnedBytes -= image.width * image.height * 4;
+          image.close();
+        }
+      } else if (image.getContext) {
+        image.width = image.height = 0;
+      } else if (image.removeAttribute) {
+        image.removeAttribute("src");
+      }
+    }
+    function matchSheets(names) {
+      const wanted = new Set(names);
+      const reuse = new Map();
+      for (const name of names) {
+        const print = core.printSheet(name);
+        if (!print || wanted.has(print.base) || pictures.has(name)) continue;
+        const source = pictures.get(print.base);
+        // Transfer the already decoded photograph to the print job. Only
+        // consume a plain sheet that no other player needs on this court.
+        if (source && source.image && source.image.naturalWidth) {
+          pictures.delete(print.base);
+          reuse.set(name, source);
+        }
+      }
+      for (const [name, entry] of pictures) if (!wanted.has(name)) discardSheet(entry);
+      return names.map(name => loadSheet(name, reuse.get(name)));
+    }
+    function loadSheet(name, decoded) {
       if (pictures.has(name)) return pictures.get(name).wait;
       const print = core.printSheet(name);
       const source = print ? print.base : name;
       const spec = manifest && manifest.sheets && manifest.sheets[source];
       // Receiver 106: a weak dongle's copy from small/ (the weak plan), the full one if that never comes.
       // Receiver 112: and the far player's (`farSmall`: since receiver 133 a Chromecast dongle's, core.farSmall).
-      const file = core.sheetFile(spec, weak || (farSmall && core.farSheet(name)));
+      const compact = print && linuxDongle && spec && spec.small && spec.small.size ? spec.small : null;
+      const file = core.sheetFile(spec, weak || compact || (farSmall && core.farSheet(name)));
       const entry = { name, image: null, scale: file ? file.scale : 1, wait: null, warmed: 0 };
       // A sheet that did not come is asked for once more (Nov 14 2026, the Ultra just after a deploy: "loaded, missing 1";
       // a frame that draws a sheet the TV lacks is never shown).
       const url = base + (file ? file.folder : "") + source + ".webp?v=" + RECEIVER_VERSION;
       const full = base + source + ".webp?v=" + RECEIVER_VERSION;
-      entry.wait = spec ? loadImage(url).then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
+      if (decoded) entry.scale = decoded.scale;
+      const photo = decoded ? Promise.resolve(decoded.image) : spec ? loadImage(url) : null;
+      entry.wait = photo ? photo.then((image) => image || new Promise((resolve) => setTimeout(resolve, 700)).then(() => loadImage(url + "&again=1")))
         .then((image) => (image || !file.folder ? image : loadImage(full).then((fallback) => { if (fallback) entry.scale = spec.scale; return fallback; })))
-        .then((image) => dress(image, print))
-        .then((image) => { entry.image = image; if (image && !print && !core.farSheet(name)) pin(entry, image.src); return image; }) : Promise.resolve(null);
+        .then((image) => dress(image, print, entry, compact))
+        .then((image) => {
+          if (pictures.get(name) !== entry) return null;
+          entry.image = image;
+          if (image && !print && !core.farSheet(name)) pin(entry, image.src);
+          return image;
+        }) : Promise.resolve(null);
       pictures.set(name, entry);
       return entry.wait;
     }
@@ -507,12 +652,8 @@
       if (view !== "off") setView({ v: "off" });
       stop();
       if (warmRaf) endWarm();
-      // A pinned sheet's image is its bitmap: closed by unpin. Every other sheet's image lets its bytes go.
-      pictures.forEach((entry) => {
-        const image = entry && entry.image;
-        if (image && !image.close && image.removeAttribute) { image.onload = null; image.onerror = null; image.removeAttribute("src"); }
-      });
-      pictures.clear();
+      pictures.forEach(discardSheet);
+      printing = Promise.resolve();
       unpin();
       [canvasPlate, canvasTall].forEach((bitmap) => { try { if (bitmap && bitmap.close) bitmap.close(); } catch (error) { /* gone */ } });
       canvasPlate = null; canvasTall = null; canvasPlateSettled = false; canvasTallSettled = false; bitmapBytes = 0;
@@ -544,22 +685,26 @@
     function preload(nextLook, sheets) {
       look = nextLook === "woman" ? "woman" : "man";
       if (Array.isArray(sheets)) named = sheets.filter((s) => typeof s === "string").slice(0, 64);
-      const started = now(), generation = releases;
-      loading += 1;
+      const started = now(), generation = releases, pass = ++loadPass;
+      const current = () => generation === releases && pass === loadPass && !released;
+      loading = 1;
+      lookLoadedAt = null;
       warmDone = false;
       return loadManifest().then(() => {
-        if (generation !== releases || released) return null;
-        return Promise.all([loadPlate()].concat(core.sheetsFor(manifest, look, named).map(loadSheet)));
+        if (!current()) return null;
+        const names = core.sheetsFor(manifest, look, named);
+        const sheets = options.waitForGame ? matchSheets(names) : names.map(name => loadSheet(name));
+        return Promise.all([loadPlate(), ...sheets]);
       }).then((loaded) => {
-        if (generation !== releases || released) return;
-        loading -= 1;
+        if (!current()) return;
+        loading = 0;
         lookLoadedAt = now();
         const missing = loaded.filter((x) => !x).length;
         warm();
         send({ t: "loaded", look, ms: Math.round(lookLoadedAt - started), missing, warm: warmMode });
       }, (error) => {
-        if (generation !== releases || released) return;
-        loading -= 1;
+        if (!current()) return;
+        loading = 0;
         throw error;
       });
     }
@@ -582,7 +727,7 @@
     // first serve until then, so what stutters is a court where nobody moves yet. An older phone plays on underneath, as
     // it did while a sheet was missing. Never longer than `START.cap` from the match coming on (the phones' own cap is
     // 4 s). A negotiated court start waits for advancing draws instead. The hello's `hold: 0` (benches) starts as receiver 96 did. Not on a manual clock (the film, tests' own draws).
-    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100, loopTimeout: 750 };
+    const START = { cap: 3500, firstFrame: 600, warm: 1500, flushFrames: 2, steadyFrames: 8, steadyGap: 45, steadyCap: 1200, maxProgressGap: 100 };
     let loading = 0, holdOn = !options.manualClock, starting = null, matchAt = null, statsEvery = 2000;
     // Receiver 109: when the match's own frames began to show (warm reports count from here), null while none do.
     let shownAt = null;
@@ -594,6 +739,11 @@
       if (courtStart === null) return;
       if (courtGo && stats.lastDraw !== null && now() - stats.lastDraw + stats.stale <= 350) {
         send(courtGo);
+      } else if (!drawn && loading && starting && starting.phase === "load") {
+        // 27855: setup's loaded reply predates the match's outfit. Both
+        // phones treat two explicit drawn:0 replies as a stuck court. Keep
+        // acknowledging reminders without resetting a healthy load.
+        send({ t: "court", start: courtStart, loading: 1 });
       } else {
         send({ t: "court", start: courtStart, drawn: drawn ? 1 : 0 });
       }
@@ -610,6 +760,10 @@
       return first ? first.o.map(core.decodeOp).filter(Boolean) : null;
     }
     // One animation frame of the start at `t`; true once the match's own frames draw.
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still("pickleball");
+    }
     function stepStart(t) {
       const s = starting;
       if (!s) return true;
@@ -622,6 +776,7 @@
         const waitsPlate = weak && !canvasPlateSettled;
         if (since < (s.wait ? 12000 : START.cap) && (loading > 0 || waitsTall || waitsPlate || (!ops && since < START.firstFrame))) return false;
         s.phase = "warm"; s.load = since;
+        mark("start");
         // What the first frame draws, always (the TV may have let its copies go since the setup warmed them), then the
         // sheets the setup's warm-up had not reached.
         const firstSheets = new Set(ops ? ops.filter((op) => op.kind === "p").map((op) => op.sheet) : []);
@@ -644,8 +799,10 @@
         // Receiver 106: a weak dongle's canvas stays, its photograph under the card until the match's first whole frame.
         if (!weak) canvas.style.visibility = "hidden";
         playout.forgetLateness();
+        mark("warmed");
         s.phase = "steady"; s.shown = since; s.last = null; s.steady = 0; shownAt = t;
         resetStats(t);
+        still();
         return true;
       }
       // Steady: the frames just drawn followed each other closely.
@@ -1091,7 +1248,7 @@
       canvas.style.visibility = view === "match" && drawn ? "visible" : weak && view !== "off" ? canvas.style.visibility : "hidden";
       if (hud) hud.style.visibility = view === "match" && drawn ? "visible" : "hidden";
       if (splitScreen && splitScreen.layer) splitScreen.layer.style.visibility = view === "match" && drawn ? "visible" : "hidden";
-      if (view === "match" || view === "result") start(); else stop();
+      if (view === "match") start(); else stop();
       showStill();
     }
 
@@ -1141,6 +1298,7 @@
     // and the phone's sounds that much further behind): frames held up by the TV itself, handled after its first
     // animation frame back, which receiver 79's rule (60 ms since the last animation frame) did not catch.
     let lastTickGap = 0;
+    let armedAt = 0;
     function frame() {
       raf = 0;
       if (!running) return;
@@ -1156,21 +1314,7 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
-    // A resumed Cast session can keep receiving frames while the browser
-    // no longer calls its scheduled draw. Only re-arm a court we still own.
-    // Preserve the load budget and never count packets as visible frames.
-    function recoverLoop(local) {
-      if (options.manualClock || !pickleballWanted || view !== "match" || !starting) return;
-      const last = Math.max(lastTick || 0, starting.at, starting.rearmed || 0);
-      if (local - last < START.loopTimeout) return;
-      starting.rearmed = local;
-      starting.last = null;
-      starting.previous = null;
-      starting.steady = 0;
-      stop();
-      start();
-    }
-    function start() { if (running) return; running = true; lastTick = null; sizeCanvas(); if (!options.manualClock) raf = requestAnimationFrame(frame); }
+    function start() { if (running) return; running = true; armedAt = now(); lastTick = null; sizeCanvas(); if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
     let arrivals = [];
@@ -1217,10 +1361,15 @@
     // MARK: Messages
 
     let clockOffset = null;
+    // The phone went and the TV says so. Its next word, whatever it is, takes that down: a phone that comes back to a game it
+    // had open says no hello.
+    let phoneAway = false;
     function handle(message) {
       if (!message || typeof message !== "object") return;
+      if (phoneAway) { phoneAway = false; if (chip) chip.hidden = !debug; }
       switch (message.t) {
         case "hello":
+          if (perf) perf.reset();
           helloAt = now();
           debug = message.debug === 1;
           if (["frames", "visible", "hud", "none"].includes(message.warm)) warmMode = message.warm;
@@ -1235,12 +1384,16 @@
           // the small ones, and without either this TV's own choice (core.farSmall).
           farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
+          outfitImages = !!(message.x && typeof message.x === "object" && message.x.outfit === "image");
+          outfitFlush = !!(message.x && typeof message.x === "object" && message.x.outfit === "flush");
+          marks = !!(message.x && typeof message.x === "object" && message.x.marks === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
-          preloadWhenWanted(message.look, message.sheets);
+          helloSheets = Array.isArray(message.sheets) ? message.sheets : [];
+          preloadWhenWanted(message.look, helloSheets);
           {
             const ready = { t: "ready", pickleball: core.VERSION, version: RECEIVER_VERSION, looks: ["man", "woman"], friends: 1, tall: tallImgs[0] && tallImgs[1] ? 1 : 0, go: holdOn ? 1 : 0,
               // The Creator paddle: this TV has the players' sheets with it (`<sheet>Creator`, `<sheet>CoralCreator`).
-              paddle: 1, locker: 4, response: 1, court: 1 };
+              paddle: 1, locker: 5, response: 1, court: 1 };
             // Receiver 108: draws the two-player split screen (the HUD's `ss`).
             // Not while the phone says Side by Side is off (core.modesAllowed).
             if (splitScreen && splitScreen.layer && modes.sideBySide) ready.ss = 1;
@@ -1265,10 +1418,17 @@
             modeRefused = gate.refused;
             if (!gate.show) { setView({ v: "off" }); break; }
           }
-          setView(message);
-          if ((message.look && message.look !== look) || (Array.isArray(message.sheets) && message.sheets.join() !== named.join())) {
-            preloadWhenWanted(message.look || look, message.sheets);
+          // Set the load state before setView acknowledges the new start.
+          // A plain rematch may omit sheets entirely. A reminder for an
+          // existing stamp must not clear the outfit being prepared.
+          {
+            const fresh = message.v === "match" && (view !== "match" || (message.start != null && message.start !== courtStart));
+            const sheets = Array.isArray(message.sheets) ? message.sheets : fresh ? helloSheets : named;
+            if ((message.look && message.look !== look) || sheets.join() !== named.join()) {
+              preloadWhenWanted(message.look || look, sheets);
+            }
           }
+          setView(message);
           break;
         case "f": {
           // A split-screen or Doubles frame with that mode off is never drawn (core.frameAllowed).
@@ -1277,8 +1437,10 @@
           const local = now();
           const stalled = running && lastTick !== null && core.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(message, local, stalled)) {
+            if (running && view === "match" && !options.manualClock && pickleballWanted) {
+              tvGame.recoverLoop(local, lastTick, armedAt, starting, stop, start);
+            }
             if (!tallRequested && message.o.some(op => op && op[0] === "P" && op[5] === 1)) loadTall();
-            recoverLoop(local);
             stats.frames += 1;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -1293,6 +1455,7 @@
       cover(false);
       if (view === "off") return;
       if (chip) { chip.hidden = false; chip.textContent = "Reconnecting…"; }
+      phoneAway = true;
       return setTimeout(() => setView({ v: "off" }), graceMs || 20000);
     }
 
@@ -1303,6 +1466,8 @@
       get pickleballWanted() { return pickleballWanted; },
       get view() { return view; }, get drawn() { return drawn; }, get look() { return look; },
       get starting() { return starting ? starting.phase : null; },
+      // Its pictures are on their way: the match's sounds wait their turn (receiver.js).
+      get busy() { return loading > 0; },
       get weak() { return weak; }, get canvas() { return canvas; },
       // Receiver 109: the canvas plan (cricket's, RallycadeTVGame) and its rate watch.
       get canvasPlan() { return currentPlan(); }, perf,

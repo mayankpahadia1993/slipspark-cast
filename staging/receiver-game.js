@@ -174,6 +174,7 @@
     }
     function letGo() {
       store.letGo();
+      pictures.brushes = null;
       lastPeople = {}; lastKey = ""; stillKey = "";
       freeCanvas();
     }
@@ -212,7 +213,7 @@
 
     let view = "off", readyWords = null, resultWords = null, words = core.matchWords(null);
     let drawn = false, raf = 0, running = false, debug = false, lastKey = "", stillKey = "", lastPeople = {};
-    const stats = { draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
+    const stats = { repeats: 0, draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
 
     // A person whose picture did not come keeps the last picture drawn of them, where they were: never nobody there.
     function withPeople(scene) {
@@ -233,14 +234,15 @@
     }
 
     // Draws the frame for TV time `local`; true when something was drawn.
-    function drawAt(local) {
+    function drawAt(local, tick) {
       const shown = core.sceneAt(playout, local, store.manifest);
       if (!shown || !ctx || !canvas.width) return false;
+      if (!drawn && store.locker && store.locker.waiting(matchAt, local)) return false;
       renderHUD(shown.hud);
       // What a game shows behind the pause's words may be its own (the shootout's is never black).
       const waits = !!shown.hud && (shown.hud.p === 1 || shown.hud.p === 2);
       const key = shown.key + ":" + store.generation + ":" + canvas.width + (waits ? ":p" : "");
-      if (key === lastKey) return false;
+      if (key === lastKey) { if (tick) stats.repeats++; return false; }
       const scene = waits && spec.whilePaused ? spec.whilePaused(shown.scene) : shown.scene;
       const started = now(), missing = core.paint(ctx, withPeople(scene), canvas.width, canvas.height, pictures);
       lastKey = key; stillKey = "";
@@ -313,11 +315,15 @@
         window.RallycadeLoading.wait(name, waiting);
       }
     }
+    // From the first picture on the frames are timed: the tip on the cover stops changing (receiver.js).
+    function still() {
+      if (!options.manualClock && window.RallycadeLoading && window.RallycadeLoading.still) window.RallycadeLoading.still(name);
+    }
     function stepStart(t, drew) {
       const s = starting;
       if (!s) return;
       const since = t - s.at;
-      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); }
+      if (drawn && s.shown === null) { s.shown = since; shownAt = t; playout.forgetLateness(); resetStats(t); still(); }
       const { steady, settled, expired } = tvGame.opening(s, t, drawn, drew, stats.stale);
       if (!s.told && (steady || settled || expired)) {
         s.told = true;
@@ -326,7 +332,7 @@
       }
       if (s.told && drawn) starting = null;
     }
-    function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
+    function resetStats(t) { stats.repeats = 0; stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
 
     // During the disconnect grace period the last match stays on screen,
     // but a returning phone needs a new go for its own clock and frames.
@@ -356,12 +362,13 @@
     // MARK: Loop and stats
 
     let lastTick = null, lastTickGap = 0, arrivals = [];
+    let armedAt = 0;
     function frame() {
       raf = 0;
       if (!running) return;
       const t = now();
       if (view === "match") {
-        const drew = drawAt(t);
+        const drew = drawAt(t, true);
         stepStart(t, drew);
         if (!starting && perf && !options.canvasWidth && perf.frame(t, drew, currentPlan(), canvas.width)) { sizeCanvas(); drawAt(t); }
       }
@@ -371,7 +378,7 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
-    function start() { if (running) return; running = true; lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
+    function start() { if (running) return; running = true; armedAt = now(); lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     function averageGap() {
       if (arrivals.length < 3) return 33;
@@ -392,7 +399,7 @@
       };
       // Cricket's warm reports: one in the match's first 8 s while pictures still load, or with one missing, says `warm`, so
       // no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: store.ready ? 0 : 1, missing: message.missing }, weak)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: !store.ready || (store.locker && store.locker.pending) ? 1 : 0, missing: message.missing }, weak, stats.repeats, seconds)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);
@@ -406,8 +413,12 @@
 
     // MARK: Messages
 
+    // The phone went and the TV says so. Its next word, whatever it is, takes that down: a phone that comes back to a game it
+    // had open says no hello.
+    let phoneAway = false;
     function handle(message) {
       if (!message || typeof message !== "object") return;
+      if (phoneAway) { phoneAway = false; if (parts.chip) parts.chip.hidden = !debug; }
       const frame = take(message);
       if (spec.hear) spec.hear(message, frame, api);
     }
@@ -415,6 +426,7 @@
     function take(message) {
       switch (message.t) {
         case "hello": {
+          if (perf) perf.reset();
           canWait = message.wait === 1;
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
@@ -441,6 +453,10 @@
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
+            if (running && view === "match" && !options.manualClock) {
+              tvGame.recoverLoop(local, lastTick, armedAt, starting, stop, start);
+            }
+            if (store.locker) store.locker.select(decoded.scene.wear || null);
             stats.frames += 1; stats.skipped += decoded.skipped;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -459,6 +475,7 @@
       cover(false);
       if (view === "off") return 0;
       if (parts.chip) { parts.chip.hidden = false; parts.chip.textContent = "Reconnecting…"; }
+      phoneAway = true;
       return setTimeout(() => { setView({ v: "off" }); if (parts.chip) parts.chip.hidden = true; }, graceMs || 20000);
     }
 
@@ -468,7 +485,7 @@
       NAMESPACE: spec.namespace, handle, drawAt, senderLeft, report, playout, preload, setView, selectGame, sizeCanvas, releaseGame, perf,
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return store.plan || currentMemoryPlan(); }, store, send,
-      loaded: () => store.ready, get failed() { return store.failed; },
+      loaded: () => store.ready, get busy() { return !store.ready && !store.empty; }, get failed() { return store.failed; },
       stats: () => maybeReport(true), held: () => ({ files: store.files, mb: store.mb, plan: store.plan ? store.plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };
@@ -488,7 +505,7 @@
     // How loading stands: not asked for, on its way, or done; `epoch` a new number each time everything is let go, so a
     // fetch that finishes after that counts for nothing and keeps nothing.
     let loading = null, loadedAt = null, epoch = 0, bytes = 0, failed = 0, generation = 0;
-    const mb = () => Math.round(bytes / 1e5) / 10;
+    const mb = () => Math.round((bytes + (locker ? locker.bytes : 0)) / 1e5) / 10;
     function decode(blob, file) {
       if (typeof window.createImageBitmap === "function" && options.bitmaps !== false && !options.localImages) {
         const wanted = plan.resize === 1 && !file.resize ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
@@ -509,6 +526,7 @@
         if (mine !== epoch) return;
         manifest = json;
         plan = host.plan();
+        if (locker) locker.configure(plan);
         const list = core.files(manifest, plan);
         let next = 0, missing = 0;
         const one = () => {
@@ -536,48 +554,24 @@
       loading = wait;
       return wait;
     }
-    // Optional, requested only by a frame with a supported appearance. It
-    // cannot delay the court or keep the ready cover up on an older receiver.
-    let extras = null, requested = null;
-    function appearance(wear) {
-      if (!plan || !core.appearance) return null;
-      const file = core.appearance(plan, wear);
-      if (requested && requested.url === file.url) return extras;
-      const previous = held.get(file.key);
-      if (previous) {
-        held.delete(file.key);
-        bytes -= previous.width*previous.height*4;
-        close(previous);
-      }
-      extras = null;
-      requested = file;
-      const mine = epoch;
-      const current = () => mine === epoch && requested === file;
-      Promise.all([host.get(file.info,"json",2), host.get(file.url,"blob",2).then(blob =>
-        current() ? decode(blob,file) : null)]).then(([art,picture]) => {
-        if (!picture) return;
-        if (!current()) { close(picture); return; }
-        extras = { art, image:picture.image };
-        held.set(file.key,picture);
-        bytes += picture.width*picture.height*4;
-        generation += 1;
-        host.came(picture);
-      }).catch(error => { if (current()) host.report("appearance",error); });
-      return null;
-    }
+    const locker = core.appearance && window.RallycadeTVGame.createLocker({
+      fileFor: core.appearance, get: host.get, decode, close,
+      came(picture) { generation += 1; if (picture) host.came(picture); },
+      failed(error) { host.report("appearance", error); }
+    });
     function letGo() {
       epoch += 1;
-      extras = null; requested = null;
+      if (locker) locker.release();
       held.forEach(close);
       held.clear();
       bytes = 0; loading = null; loadedAt = null; plan = null;
     }
     const picture = (key) => held.get(key) || null;
     return {
-      load, letGo, has: (name) => held.has(name),
-      pictures: { appearance, get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
+      load, letGo, locker, has: (name) => held.has(name),
+      pictures: { appearance: locker && locker.appearance, get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, brushes: null, plate: picture, posts: (key) => picture(key + "Posts"), layer: picture, sheet: picture },
       get ready() { return loadedAt !== null; }, get empty() { return !loading && !held.size; }, get generation() { return generation; }, get manifest() { return manifest; }, get plan() { return plan; },
-      get files() { return held.size; }, get failed() { return failed; }, get mb() { return mb(); }
+      get files() { return held.size + (locker && locker.picture ? 1 : 0); }, get failed() { return failed; }, get mb() { return mb(); }
     };
   }
 
@@ -636,11 +630,12 @@
     return {
       game,
       // On a TV: its own channel, beside the other games'.
-      cast(context, options, system) {
+      cast(context, options, system, acceptsChannel = () => true) {
         let sender = null, gone = 0;
         say = (message) => { if (sender) context.sendCustomMessage(spec.namespace, sender, message); };
         options.customNamespaces[spec.namespace] = system.MessageType.JSON;
         context.addCustomMessageListener(spec.namespace, (event) => {
+          if (!acceptsChannel(event)) return;
           sender = event.senderId;
           window.clearTimeout(gone);
           const next = spec.core.gameAfter(page.current(), event.data);

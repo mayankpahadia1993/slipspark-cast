@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.RallycadeBoxingCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
   // Boxing on the TV (receiver 146, Dec 19 2026; docs/design/BOXING.md "The TV", docs/design/BOXING_SCENE.md). The phone
@@ -47,8 +47,13 @@
   const DARK = "rgb(5,8,15)";
   // Frames further apart than this are never blended (a pause, a frame lost).
   const MAX_BLEND_GAP = 160;
-  // How far behind the phone the TV draws, as pickleball's (receiver-pickleball-core.js DELAY says why each is so).
-  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
+  // A steady synced stream can use the newest real picture between arrivals.
+  // Leave a small interpolation margin, not a whole extra frame of glove travel.
+  // A cold, slow or jittery connection retains the normal playout delay.
+  const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500, fastMinimum: 30, fastFrames: 0.15,
+    // The owner's own TV (Dec 29 2026, "still not realtime"): arrivals 15 to 50 ms after they are sent held a whole frame
+    // back. 0.3 of one is about 23 ms nearer the fist, and no less even than an even connection already was.
+    uneven: { tail: 80, spread: 60, frames: 0.3 } };
   // A short word is said for this long, coming in and lifting as it goes (the phone's own is a little shorter).
   const WORD_SECONDS = 0.8;
 
@@ -56,7 +61,7 @@
   // words off the rival and your gloves, and show one instruction at a time"): [x, y, width, height]. One word at a time,
   // beside him under the bars, where neither he nor the player's hands ever come; Shadow Boxing's chips on the other side;
   // the count and a knockout in the middle, over whoever lies on the canvas.
-  const PLACES = { say: { fight: [914, 100, 312, 110], shadow: [957, 124, 269, 110] }, chips: [52, 96, 271, 132], middle: [390, 96, 500, 314], end: [272, 100, 736, 180] };
+  const PLACES = { say: { bag: [957, 124, 269, 110], fight: [914, 100, 312, 110], shadow: [957, 124, 269, 110] }, chips: [52, 96, 271, 132], middle: [390, 96, 500, 314], end: [272, 100, 736, 180] };
   // The biggest each kind is written there; and an instruction's plate round it, both sides together.
   const MOST = { tell: 74, gap: 68, counter: 68, go: 88, ready: 58, over: 70, end: 154, word: 60, small: 44, hint: 50, why: 23, rule: 33 };
   const PLATE = 34, ARROW = 0.95;
@@ -203,9 +208,11 @@
   // arrival stands in for the clocks' offset.
   function createPlayout(options) {
     const keepMs = (options && options.keepMs) || 2000;
-    let frames = [], huds = [];
+    const tv = root.RallycadeTVGame || require("./receiver-tv-game.js");
+    const timing = tv.createDelay(DELAY);
+    const queue = tv.createFrameWindow(keepMs), frames = queue.frames;
     let offset = null, provisional = null, delay = DELAY.start;
-    let late = [], lateCount = 0, received = 0, firstLocal = null;
+    let lateCount = 0, received = 0, firstLocal = null;
     function phoneTime(local) {
       const o = offset !== null ? offset : provisional;
       return o === null ? null : local - o;
@@ -215,7 +222,13 @@
       get synced() { return offset !== null; },
       get frames() { return frames; },
       get counts() { return { received, late: lateCount }; },
-      setOffset(value) { if (Number.isFinite(Number(value))) offset = Number(value); },
+      setOffset(value) {
+        if (!Number.isFinite(Number(value))) return;
+        // Before the clocks meet, trips are relative to the first packet.
+        // Count only measured trips toward the shorter buffer.
+        if (offset === null && provisional !== null) timing.reset();
+        offset = Number(value);
+      },
       setDelay(value) { delay = value; },
       phoneTime,
       // `stalled`: handled after the TV's own page had stalled (its lateness is the TV's, not the trip's).
@@ -225,56 +238,36 @@
         if (offset === null && provisional === null) provisional = local - frame.s;
         if (firstLocal === null) firstLocal = local;
         const arrived = phoneTime(local);
-        if (arrived !== null && !stalled && local - firstLocal >= DELAY.warmup) {
+        if (arrived !== null && local - firstLocal >= DELAY.warmup) {
           const lateness = arrived - frame.s;
-          late.push(lateness);
-          if (late.length > DELAY.window) late.shift();
-          if (lateness > delay) lateCount += 1;
+          timing.add(frame.s, local, lateness, offset !== null, stalled);
+          if (!stalled && lateness > delay) lateCount += 1;
         }
-        frames = frames.filter((f) => f.s !== frame.s);
-        frames.push(frame);
-        frames.sort((x, y) => x.s - y.s);
-        if (frame.hud) {
-          huds = huds.filter((h) => h.s !== frame.s);
-          huds.push({ s: frame.s, h: frame.hud });
-          huds.sort((x, y) => x.s - y.s);
-        }
-        const newest = frames[frames.length - 1].s;
-        frames = frames.filter((f) => f.s >= newest - keepMs);
-        // The newest HUD before the oldest frame kept still applies.
-        const kept = huds.filter((h) => h.s >= newest - keepMs);
-        const before = huds.filter((h) => h.s < newest - keepMs).pop();
-        huds = before ? [before].concat(kept) : kept;
+        queue.add(frame, frame.hud);
         return true;
       },
-      target(frameGap) {
-        if (late.length < 8) return DELAY.start;
-        return clamp(percentile(late, 0.9) + (frameGap || 33) + DELAY.margin, DELAY.least, DELAY.most);
+      target(frameGap) { return timing.target(frameGap, offset !== null); },
+      settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
+      forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
+      // Ms until the picture reaches the phone's moment `at` (pickleball's playout.until), for the round's sound on the TV.
+      until(moment, local) {
+        const now = phoneTime(local);
+        return now === null || !Number.isFinite(moment) ? null : moment + delay - now;
       },
-      settle(target, dt) {
-        const ms = clamp(Number.isFinite(dt) ? dt : 33, 0, 100);
-        if (target > delay) delay = Math.min(target, delay + DELAY.up * ms / 1000);
-        else if (target < delay) delay = Math.max(target, delay - DELAY.down * ms / 1000);
-        return delay;
-      },
-      forgetLateness() { delay = DELAY.start; late = []; lateCount = 0; firstLocal = null; },
       at(local) {
         const now = phoneTime(local);
         if (now === null || !frames.length) return null;
         const t = now - delay;
-        let index = -1;
-        for (let i = 0; i < frames.length; i += 1) if (frames[i].s <= t) index = i;
+        const index = queue.at(t);
         const a = frames[Math.max(0, index)];
         const b = index >= 0 ? frames[index + 1] : null;
         let u = 0;
         if (b && b.s - a.s <= MAX_BLEND_GAP) u = clamp((t - a.s) / (b.s - a.s), 0, 1);
-        let hud = null;
-        for (const entry of huds) if (entry.s <= Math.max(t, a.s)) hud = entry.h;
-        if (!hud && huds.length) hud = huds[0].h;
+        const hud = queue.hud(Math.max(t, a.s));
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
-        return { moment: t, first: a, next: b, u, frame: blendFrames(a, b, u), hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
+        return { moment: t, first: a, next: b, u, frame: blendFrames(a, b, u), hud, stale: now - shown, ahead: frames.length - index - 1 };
       },
-      reset() { frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
+      reset() { queue.reset(); offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 
@@ -547,7 +540,7 @@
     const m = match && typeof match === "object" ? match : {};
     const names = Array.isArray(m.names) ? m.names : [];
     const labels = Array.isArray(m.labels) ? m.labels : [];
-    return { mode: mode === "shadow" ? "shadow" : "fight", player: text(names[0] || "YOU", 16), rival: text(names[1] || "RIVAL", 16), level: text(m.level, 24), title: text(m.title, 24),
+    return { mode: mode === "shadow" || mode === "bag" ? mode : "fight", player: text(names[0] || "YOU", 16), rival: text(names[1] || "RIVAL", 16), level: text(m.level, 24), title: text(m.title, 24),
       pips: clamp(whole(m.pips), 0, 3), touch: m.touch === 1,
       labels: { calories: text(labels[0] || "KCAL EST.", 16), punches: text(labels[1] || "PUNCHES", 16), streak: text(labels[2] || "STREAK", 16), burnout: text(labels[3] || "BURNOUT", 16) } };
   }
@@ -563,6 +556,8 @@
     if (fight) {
       view.player = boxerView(h.p, w.player);
       view.rival = boxerView(h.r, w.rival);
+    } else if (w.mode === "bag") {
+      view.punches = whole(h.pu);
     } else {
       view.streak = whole(h.sk); view.multiplier = Math.max(1, whole(h.mx)); view.score = whole(h.sc); view.punches = whole(h.pu); view.calories = whole(h.kc);
       view.labels = w.labels;
@@ -634,8 +629,8 @@
   function readyView(ready, loading, mode) {
     const r = ready && typeof ready === "object" ? ready : {};
     return { eyebrow: text(r.eyebrow || "BOXING · BETA", 48),
-      title: loading ? (mode === "shadow" ? "Getting the gym ready" : "Getting the ring ready") : text(r.title || "Get ready on your phone", 48),
-      detail: loading ? "The round starts on your phone; the TV joins in a moment." : text(r.detail, 120), line: text(r.line, 80) };
+      title: loading ? (mode === "shadow" || mode === "bag" ? "Getting the gym ready" : "Getting the ring ready") : text(r.title || "Get ready on your phone", 48),
+      detail: loading && mode === "bag" ? "Start punching on your phone. The TV joins in a moment." : loading ? "The round starts on your phone; the TV joins in a moment." : text(r.detail, 120), line: text(r.line, 80) };
   }
 
   // The result card: the phone's own words and numbers.

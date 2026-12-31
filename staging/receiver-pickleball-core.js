@@ -24,7 +24,7 @@
   //                                             the ball: its shadow ellipse, a trail from (tx, ty) when fast
   //   ["N", a, x, y, w, h, x0, y0, x1, y1, ...] the photograph's net over a far ball: the plate's rect, the band
   //   ["F", cx, cy, r, a, blur]                 the contact flash (a glow)
-  //   ["R", x, y, w, h, a, lw]                  the contact ring (ellipse, white)
+  //   ["R", x, y, w, h, a, lw, arc?]            the contact ring and optional Arc sparks (locker 5)
   //   ["V", x, y, w, h]                         (receiver 78) a same-phone split screen's half: the ops after it, up
   //                                             to the next "V", are that half's, clipped to its rectangle; its "P" is
   //                                             that half's photograph
@@ -40,7 +40,8 @@
   // Night Court; a number past the list (a newer phone's court) draws the classic court. Since Dec 1 2026 each venue's
   // Wide picture carries its floor (ice, sand, puddles...) as the phone's Ultra plate does (venue_ultra.py `tv_wide`).
   const COURTS = ["", "NightCourt", "venue-desert-sunset-", "venue-glow-night-", "venue-monsoon-lights-", "venue-snowy-mountain-",
-    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-", "venue-northern-lights-"];
+    "venue-crosswind-roof-", "venue-ice-cavern-", "venue-sandstorm-canyon-", "venue-thunder-basin-", "venue-northern-lights-",
+    "venue-crown-arch-", "venue-rio-sunset-", "venue-caldera-", "venue-ocean-dome-"];
   // (Receiver 129) Side by Side on a Chromecast dongle (CrKey on Linux: a 32-bit one or an Ultra) draws in the weak
   // plan: one opaque canvas that draws the two half courts' photographs itself. With the photographs as layers of their
   // own the Guest Room TV's Ultra drew a 90-second Side by Side stream at 25.7 a second (19.2 at worst, the 90th-percentile
@@ -86,6 +87,8 @@
   // time, `up` and `down` ms a second; arrivals handled after the TV's page
   // had stalled (`stalled`), or in the match's first `warmup` ms, ask for
   // nothing; and its window is ~2 s of frames.
+  // A contact's sound is asked for up to a frame (30 a second) and a little before the frame that shows it.
+  const SOUND_AHEAD = 50;
   const DELAY = { start: 100, least: 60, most: 220, margin: 12, window: 60, up: 120, down: 40, warmup: 500 };
 
   const KINDS = new Set(["P", "S", "p", "B", "N", "F", "R", "V"]);
@@ -147,7 +150,7 @@
         return { kind: "N", a: op[1] / 1000, x: n(op[2]), y: n(op[3]), w: n(op[4]), h: n(op[5]), band };
       }
       case "F": return { kind: "F", cx: n(op[1]), cy: n(op[2]), r: n(op[3]), a: op[4] / 1000, blur: n(op[5]) };
-      case "R": return { kind: "R", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000, lw: n(op[6]) };
+      case "R": return { kind: "R", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]), a: op[5] / 1000, lw: n(op[6]), ...(op[7] === 1 ? { arc: true } : {}) };
       case "V": return { kind: "V", x: n(op[1]), y: n(op[2]), w: n(op[3]), h: n(op[4]) };
     }
     return null;
@@ -271,12 +274,12 @@
   // stands in for the clocks' offset.
   function createPlayout(options) {
     const keepMs = (options && options.keepMs) || 2000;
-    let frames = [];
-    let huds = [];
+    const tv = root.RallycadeTVGame || require("./receiver-tv-game.js");
+    const timing = tv.createDelay(DELAY);
+    const queue = tv.createFrameWindow(keepMs), frames = queue.frames;
     let offset = null, provisional = null;
     let delay = DELAY.start;
     let fast = false, contact = -Infinity, contactAt = -Infinity;
-    let late = [];
     let lateCount = 0, received = 0;
     // The match's first arrival (`DELAY.warmup`).
     let firstLocal = null;
@@ -308,54 +311,32 @@
         if (offset === null && provisional === null) provisional = local - frame.s;
         if (firstLocal === null) firstLocal = local;
         const arrived = phoneTime(local);
-        if (arrived !== null && !stalled && local - firstLocal >= DELAY.warmup) {
+        if (arrived !== null && local - firstLocal >= DELAY.warmup) {
           const lateness = arrived - frame.s;
-          late.push(lateness);
-          if (late.length > DELAY.window) late.shift();
-          if (lateness > delay) lateCount += 1;
+          timing.add(frame.s, local, lateness, offset !== null, stalled);
+          if (!stalled && lateness > delay) lateCount += 1;
         }
         // A frame for a moment already held replaces it (the phone redrew it).
-        frames = frames.filter((f) => f.s !== frame.s);
-        frames.push(frame);
-        frames.sort((x, y) => x.s - y.s);
-        if (frame.h) {
-          huds = huds.filter((h) => h.s !== frame.s);
-          huds.push({ s: frame.s, h: frame.h });
-          huds.sort((x, y) => x.s - y.s);
-        }
-        const newest = frames[frames.length - 1].s;
-        frames = frames.filter((f) => f.s >= newest - keepMs);
-        // The newest HUD before the oldest frame kept still applies.
-        const kept = huds.filter((h) => h.s >= newest - keepMs);
-        const before = huds.filter((h) => h.s < newest - keepMs).pop();
-        huds = before ? [before].concat(kept) : kept;
+        queue.add(frame, frame.h);
         return true;
       },
-      // The delay the arrivals ask for: their 90th percentile lateness, a
-      // frame to blend toward and a margin, within DELAY's bounds.
-      target(frameGap) {
-        if (late.length < 8) return DELAY.start;
-        const tail = percentile(late, 0.9);
-        if (fast && offset !== null && late.length >= 20 && frameGap > 0 && frameGap <= 52 &&
-            tail <= 50 && tail >= 0 && tail - percentile(late, 0.1) <= 18) {
-          return Math.max(50, tail + frameGap * 0.5 + DELAY.margin);
-        }
-        const want = tail + (frameGap || 33) + DELAY.margin;
-        return Math.max(DELAY.least, Math.min(DELAY.most, want));
-      },
-      // Moves the delay toward `target`, `dt` ms after the last time (one
-      // animation frame unless given): up quickly (late frames freeze the
-      // picture), down more gently (each step is a skip).
-      settle(target, dt) {
-        const ms = Math.max(0, Math.min(100, Number.isFinite(dt) ? dt : 33));
-        if (target > delay) delay = Math.min(target, delay + DELAY.up * ms / 1000);
-        else if (target < delay) delay = Math.max(target, delay - DELAY.down * ms / 1000);
-        return delay;
-      },
+      target(frameGap) { return timing.target(frameGap, fast && offset !== null); },
+      settle(target, dt) { delay = timing.settle(delay, target, dt); return delay; },
       setDelay(value) { delay = value; },
       // The arrivals so far forgotten (receiver 97): those of a match's start came while the TV's page was busy loading and
       // warming its pictures, and their lateness, the TV's own, took the delay to ~215 ms for the match's first seconds.
-      forgetLateness() { delay = DELAY.start; late = []; lateCount = 0; firstLocal = null; },
+      forgetLateness() { delay = DELAY.start; timing.reset(); lateCount = 0; firstLocal = null; },
+      // Ms until the picture reaches the phone's moment `at` (negative: since it did), for the game's sound on the TV
+      // (receiver-sound.js); null before the clocks have met. The same clock `at` draws by, turned round: in a fast game
+      // the contact's own frame is shown as it arrives and the moments after it at three quarters of their pace, until the
+      // usual delay is back. A sound can come a frame before its contact's picture, so its moment may be a little earlier.
+      until(moment, local) {
+        const now = phoneTime(local);
+        if (now === null || !Number.isFinite(moment)) return null;
+        const usual = moment + delay - now;
+        if (!fast || contact === -Infinity || moment < contact - SOUND_AHEAD) return usual;
+        return Math.min(usual, contactAt + Math.max(0, moment - contact) / 0.75 - now);
+      },
       // The moment shown at `local`, the frame for it (blended) and how old
       // the picture is against the phone (`stale`, ms).
       at(local) {
@@ -364,8 +345,7 @@
         // Show the authoritative contact immediately, then rebuild the buffer
         // gradually. Holding a single impact frame for the entire delay stutters.
         const t = contact !== -Infinity && contact <= now ? Math.max(now - delay, contact + Math.max(0, now - contactAt) * 0.75) : now - delay;
-        let index = -1;
-        for (let i = 0; i < frames.length; i += 1) if (frames[i].s <= t) index = i;
+        const index = queue.at(t);
         const a = frames[Math.max(0, index)];
         const b = index >= 0 ? frames[index + 1] : null;
         let u = 0;
@@ -376,13 +356,11 @@
         if (fast && latest !== a && now >= latest.s && now - latest.s <= 240 && !flash(a))
           ops = livePlayers(ops, latest.o);
         const push = u > 0 ? blendPush(a.k, b.k, u) : (a.k || null);
-        let hud = null;
-        for (const entry of huds) if (entry.s <= Math.max(t, a.s)) hud = entry.h;
-        if (!hud && huds.length) hud = huds[0].h;
+        const hud = queue.hud(Math.max(t, a.s));
         const shown = index >= 0 ? (b ? t : a.s) : a.s;
-        return { moment: t, frame: a, ops, push, hud, stale: now - shown, ahead: frames.filter((f) => f.s > t).length };
+        return { moment: t, frame: a, ops, push, hud, stale: now - shown, ahead: frames.length - index - 1 };
       },
-      reset() { fast = false; contact = -Infinity; frames = []; huds = []; offset = null; provisional = null; delay = DELAY.start; late = []; lateCount = 0; received = 0; firstLocal = null; }
+      reset() { fast = false; contact = -Infinity; queue.reset(); offset = null; provisional = null; delay = DELAY.start; timing.reset(); lateCount = 0; received = 0; firstLocal = null; }
     };
   }
 
@@ -410,7 +388,7 @@
       case "P": return { x: op.x, y: op.y, w: op.w, h: op.h };
       case "V": return null;
       case "S": case "R": {
-        const pad = op.kind === "R" ? op.lw : 0;
+        const pad = op.arc ? op.w * 0.65 + 4 : op.kind === "R" ? op.lw : 0;
         return { x: op.x - pad, y: op.y - pad, w: op.w + pad * 2, h: op.h + pad * 2 };
       }
       case "p": {
@@ -584,6 +562,26 @@
         }
         case "R":
           ctx.save();
+          if (op.arc) {
+            const r = op.w / 2, cx = op.x + r, cy = op.y + op.h / 2, width = Math.max(1, r * 0.055);
+            ctx.beginPath();
+            for (let i = 0; i < 8; i++) {
+              const angle = i * Math.PI / 4 + 0.12 * (i % 3), dx = Math.cos(angle) * r, dy = Math.sin(angle) * r;
+              const bend = i % 2 === 0 ? 1 : -1;
+              const line = (x, y) => ctx.lineTo(cx + dx*x - dy*y, cy + dx*y + dy*x);
+              ctx.moveTo(cx + 0.72*dx, cy + 0.72*dy);
+              line(1.04, -0.16*bend); line(1.22, 0.06*bend); line(1.43, -0.04*bend);
+              line(1.56 + 0.12*(i*7 % 5), 0.25*bend);
+              if (i % 3 !== 1) {
+                ctx.moveTo(cx + 1.22*dx - 0.06*bend*dy, cy + 1.22*dy + 0.06*bend*dx);
+                line(1.20, 0.28*bend); line(1.50, 0.46*bend);
+              }
+            }
+            ctx.lineJoin = "round";
+            ctx.strokeStyle = rgba([0, 99, 255], op.a * 0.36); ctx.lineWidth = width * 6; ctx.stroke();
+            ctx.strokeStyle = rgba([0, 161, 255], op.a); ctx.lineWidth = width * 2.8; ctx.stroke();
+            ctx.strokeStyle = rgba([173, 255, 255], op.a * 1.25); ctx.lineWidth = width; ctx.stroke();
+          }
           ctx.strokeStyle = rgba([255, 255, 255], op.a); ctx.lineWidth = op.lw;
           ellipse(ctx, op.x, op.y, op.w, op.h); ctx.stroke();
           ctx.restore();
@@ -707,9 +705,11 @@
   // player owns the paddle names them (`sheets`) when this TV's ready says `paddle: 1`, and draws its player with them.
   const PADDLE_SUFFIX = "Creator";
   // The sheet a paddle's sheet is made from ("PickleballDinkCoralCreator" -> "PickleballDinkCoral"), else the name.
+  const SERIES = ["Relay", "Sorbet", "Checkmate", "Summit", "Hibiscus", "Mirage", "Porcelain", "Pulse", "Eclipse", "Plumage"];
+  const FINISHES = ["Pearl", "Prism", "Riptide", "Kestrel", "Arc", ...SERIES];
   function plainSheet(name) {
     const text = String(name);
-    for (const finish of ["Pearl", "Prism", "Riptide", "Kestrel"]) {
+    for (const finish of FINISHES) {
       if (text.length > finish.length && text.endsWith(finish)) return text.slice(0, -finish.length);
     }
     if (text.length > 2 && text.endsWith("UV")) return text.slice(0, -2);
@@ -720,15 +720,33 @@
 
   // Resolve only approved near sheets and suffixes. A mixed outfit needs at
   // most two transparent layers over one existing sheet, also on a weak TV.
+  const PRINT_SHEET = new RegExp("^(Pickleball(?:Forehand|Backhand|Dink|Overhead|Volley|Serve|Shuffle)(?:Female)?)" +
+    "(Coral|KestrelKit|RiptideKit|" + SERIES.join("Kit|") + "Kit)?(Foam|Sunset|UV|Creator|" + FINISHES.join("|") + ")?$");
   function printSheet(name) {
-    const match = /^(Pickleball(?:Forehand|Backhand|Dink|Overhead|Volley|Serve|Shuffle)(?:Female)?)(Coral|KestrelKit|RiptideKit)?(Foam|Sunset|Riptide|Kestrel|UV|Prism|Pearl|Creator)?$/.exec(name);
+    const match = PRINT_SHEET.exec(name);
     if (!match) return null;
-    const [, asset, outfit, finish] = match, layers = [];
-    if (outfit) layers.push(asset + "-" + outfit.replace("Kit", "").toLowerCase() + "-kit");
+    const [, asset, outfit, finish] = match, layers = [], tiles = {};
+    const kit = outfit && outfit.replace("Kit", "");
+    if (SERIES.includes(kit)) tiles.outfit = kit.toLowerCase() + "-kit";
+    else if (outfit) layers.push(asset + "-" + kit.toLowerCase() + "-kit");
     const paddle = ["Foam", "Sunset", "Riptide", "Kestrel"].includes(finish);
+    if (SERIES.includes(finish) || finish === "Arc") tiles.paddle = finish.toLowerCase();
     if (paddle) layers.push(asset + "-" + finish.toLowerCase());
-    const base = asset + (outfit === "Coral" ? "Coral" : "") + (paddle ? "" : finish || "");
+    const base = asset + (outfit === "Coral" ? "Coral" : "") + (paddle || tiles.paddle ? "" : finish || "");
+    if (tiles.outfit || tiles.paddle) return { asset, base, layers, tiles };
     return layers.length ? { asset, base, layers } : null;
+  }
+
+  // One full-resolution map covers every outfit and paddle. Apply the
+  // selected tiles together before downsampling the layer for small TVs.
+  function paintMap(map, outfit, paddle) {
+    for (let i = 0; i < map.length; i += 4) {
+      if (!map[i + 3]) continue;
+      const light = map[i + 2], ink = light & 128 ? paddle : outfit;
+      if (!ink) { map[i + 3] = 0; continue; }
+      const texel = (map[i + 1] * 256 + map[i]) * 4;
+      for (let c = 0; c < 3; c++) map[i + c] = ink[texel + c] * (light & 127) / 80;
+    }
   }
 
   // The pictures a look needs (manifest.json `sheets`, each with its `look`).
@@ -749,6 +767,12 @@
       const print = printSheet(name);
       if (print && !sheets[name] && !asked.includes(print.asset)) want.delete(print.asset);
       if (plain !== name && !asked.includes(plain)) want.delete(plain);
+      // Riptide and Kestrel play against Navy. Their eight opponent
+      // sheets replace the setup photos, unless both are on the court.
+      if (farSheet(name) && name.endsWith("Navy")) {
+        const original = name.slice(0, -4);
+        if (!asked.includes(original)) want.delete(original);
+      }
     }
     return [...want].sort();
   }
@@ -790,6 +814,6 @@
   return {
     STAGE, HUD_STAGE, COURTS, DOUBLES_COURT, courtFile, weakPlan, modesAllowed, frameAllowed, viewAllowed, viewGate, WEATHER_COURTS, weatherBounds, AURORA_COURT, auroraBounds, auroraView, VERSION, DELAY, MAX_BLEND_GAP, CALLOUT_SECONDS, BALL, BALL_SPRITES,
     decodeOp, halves, opShape, blendOps, blendPush, percentile, createPlayout, plateLayout, opBounds, drawOps, hudView, readyView, resultView,
-    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet, printSheet
+    bannerBox, bannerLeft, sheetsFor, sheetFile, farSheet, farSmall, STALLED, arrivalStalled, PADDLE_SUFFIX, plainSheet, printSheet, paintMap
   };
 });

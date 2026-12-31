@@ -2,8 +2,12 @@
 
 This static receiver shows RallyCade on Chromecast and Google TV. The phone (iPhone or Android) remains the only camera and motion controller.
 
+- **Cricket shoulder** (receiver 195, #620). Keep the whole collar on the planted shirt while the sleeve follows the camera grip. Rebuild the offline TV assets from the same receiver.
 - **Sleeves in coloured kits** (receiver 187, #620). Smooth the boundary between the cuff, trim and elbow once when colouring a camera guard, using the existing photographs.
 - **Camera batting** (receiver 186, #620). Keep the elbow and both gloves with the moving sleeve through all ten lifts. Trace the blade past the pads so a sideways grip adjustment leaves both legs planted. Uses the same photographs and camera cue as before.
+- **One phone during play** (receiver 183, #377 and #1207). Keep the TV with the phone sending live play through a brief scorecard or game switch. A second phone cannot interrupt a ball or redirect another game's court replies. Leaving the session or yielding to the next batter releases it immediately. After eight seconds without play, a new phone can claim it.
+- **Pickleball on Chromecast** (receiver 182, #1207). Composite custom outfits and paddles at the small sheet size on Chromecast dongles, including when reusing an already loaded setup image. This keeps all seven near-player prints under 9 MiB. Standard photos and Google TV retain their usual resolution.
+- **Camera cricket into Pickleball** (receiver 181, #377, #1207). The TV pauses background cache copies during play. Dongles prepare bowling strokes at the stance, release the bowling view before the chase and prepare the back-foot punch in the selected kit. Pickleball replaces setup sheets as the match outfit loads. A stamped court reports `loading: 1` during that work so both phones keep waiting for the first complete draw.
 - **Boxing opening** (receiver 180, #1332). With `wait: 1` on the match view, keep the loading cover until clock-synced pictures arrive within 350 ms of play and run steadily. Restart the check after a stall. Allow 1.2 seconds of current pictures for slower TVs. Send a single `go` within 20 seconds. A running match sends `wait: 0` to skip the cover. Preserve the 3.5-second deadline for older phones.
 - **Boxing's one word at a time** (receiver 179, Dec 26 2026; a testers' game; everything of 178 is in it). Boxing's words are one at a time in one place beside him, whatever a phone sends (`PLACES` and `hudView` in `receiver-boxing-core.js`), Shadow Boxing's chips on the other side, the count in the middle only over whoever lies there. **An older phone** gets every other game as 175 draws it, and Boxing with one word at a time (it sends several, and the first by rank is said).
 - **Stadium** (`urn:x-cast:com.slipspark.scene`, `receiver-scene.js`, `receiver-scene-core.js`): since build 121 the TV draws the innings itself from drawing commands the phone sends (about 7 KB a frame, 30 a second), on a clock synced to the phone's, with the HUD laid out in HTML over the canvas. Nothing is recorded. The stadium's pictures come from `scene-images/` (exported from the app) or, for anything else, from the phone in parts, kept in IndexedDB. Since receiver 46 (build 134) the canvas is drawn 1920 wide on Android TV devices (Google TV Streamer, Chromecast with Google TV) and drops to 1280 for good if it falls under 25 frames a second; the Chromecast dongles (up to the Ultra) stay at 1280. Only phones whose `hello` carries `"wide":1` (build 134 on) get 1920; older phones, the App Store's 2.6 among them, keep the 1280 canvas. Pictures are drawn into the rect their key names (`bowler-3-119x301`), so a sharper file can replace a bundled one under the same key. Protocol, timing and testing: `docs/design/CAST_SCENE.md`.
@@ -66,7 +70,9 @@ the receiver play its bundled `music/music-theme.m4a`, byte-identical to the app
 original theme. Older receivers leave music on the phone. The same screen,
 volume, mute, other-music and commentary/ring duck rules still decide its level.
 Gameplay remains free of background music. Commentary and effects keep their
-existing output; this channel carries only the background bed.
+existing output; this channel carries only the background bed. Every game's
+effects, crowd and commentary have their own channel, `urn:x-cast:com.slipspark.sound`
+(receiver 215, `receiver-sound.js`, [TV_SOUND.md](../docs/design/TV_SOUND.md)).
 
 Commands contain an ephemeral session, increasing sequence, position, volume,
 fade and a three-second expiry on the receiver’s measured clock. A healthy phone

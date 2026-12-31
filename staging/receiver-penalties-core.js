@@ -314,8 +314,7 @@
       tile.width = w; tile.height = h;
       const c = tile.getContext("2d");
       c.drawImage(source, a[0]*k,a[1]*k,a[2]*k,a[3]*k,0,0,w,h);
-      // The layers are cut for the photograph just drawn: only some poses have one of their own.
-      dressTile(c, tile, layers, alt ? variant : op.sheet+"#"+op.frame, pose, player, op.look, a);
+      dressTile(c, tile, layers, variant || op.sheet+"#"+op.frame, pose, player, op.look, a);
     } else if (hit < 0) {
       const c = tile.getContext("2d", {willReadFrequently:true});
       if (!c || !c.getImageData) return false;
