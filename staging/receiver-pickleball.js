@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 220;
+  const RECEIVER_VERSION = 221;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -402,6 +402,13 @@
       map.c.putImageData(map.pixels, 0, 0);
       return map.canvas;
     }
+    // The outfit's and the paddle's layers at a dongle's own size, or null when any is missing.
+    async function smallLayers(print) {
+      const tiles = print.tiles || {};
+      const names = print.layers.concat([tiles.outfit, tiles.paddle].filter(Boolean).map((key) => print.asset + "-" + key));
+      const inks = await Promise.all(names.map((name) => loadImage(base + "prints/small/" + name + ".webp?v=" + RECEIVER_VERSION)));
+      return inks.every(Boolean) ? inks : null;
+    }
     function dress(image, print, entry, compact) {
       if (!image || !print) return image;
       const current = () => pictures.get(entry.name) === entry;
@@ -418,7 +425,16 @@
         const c = canvas.getContext("2d");
         c.drawImage(image, 0, 0, canvas.width, canvas.height);
         c.globalCompositeOperation = "source-atop";
-        for (const layer of print.layers) {
+        // Dec 30 2026 (hsfra704, as esdk88tt and cx7h5pdz before): a dongle colouring the newer outfits itself read seven
+        // 6 MB maps back over 7 to 11 s, then stopped answering on its first draws. It has every layer at its own size,
+        // already coloured (court-prints-small.cjs). One that does not come is made from the full-size art, as before.
+        const ready = compact ? await smallLayers(print) : null;
+        if (!current()) { canvas.width = canvas.height = 0; return null; }
+        for (const ink of ready || []) {
+          c.drawImage(ink, 0, 0, canvas.width, canvas.height);
+          if (ink.removeAttribute) ink.removeAttribute("src");
+        }
+        for (const layer of ready ? [] : print.layers) {
           const ink = await loadImage(base + "prints/" + layer + ".webp?v=" + RECEIVER_VERSION);
           if (!current()) { canvas.width = canvas.height = 0; return null; }
           if (ink) {
@@ -426,7 +442,7 @@
             if (compact && ink.removeAttribute) ink.removeAttribute("src");
           }
         }
-        if (print.tiles) {
+        if (print.tiles && !ready) {
           const ink = await mappedInk(print);
           if (!current()) { canvas.width = canvas.height = 0; return null; }
           if (ink) {
