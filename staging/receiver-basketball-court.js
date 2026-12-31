@@ -116,25 +116,29 @@
     // What is drawn on: the screen, or the picture kept of what stands still (`hall`).
     let g=screen, kept=null, keptOf="", keptAt=0, last="", lastAt=0;
     const surface=makeCanvas || ((n)=>{ const t=document.createElement("canvas"); t.width=t.height=n; return t; });
-    // A ball's picture at one of the 24 steps of its spin, painted up to row `to` or whole.
+    // A ball's picture at one of the 24 steps of its spin, and a large one for the ball in the hands, half as big again as it is
+    // shown there. A Chromecast takes 25 ms over a small one and 350 over one of 420 dots (a real Ultra, Dec 30 2026).
+    const large="large", sizeOf=step=>step===large ? Math.min(420,Math.ceil(canvas.height*.0422)*8) : 112;
     function texture(look,step,to=Infinity) {
       const key=look+step;
-      if(!textures.has(key))textures.set(key,{canvas:surface(step===0?420:112),row:0});
+      if(!textures.has(key))textures.set(key,{canvas:surface(sizeOf(step)),row:0});
       const one=textures.get(key), n=one.canvas.width, end=Math.min(n,to);
-      if(one.row<end){leather(one.canvas,step*tau/24,looks.ball[look],one.row,end);one.row=end;}
+      if(one.row<end){leather(one.canvas,step===large?0:step*tau/24,looks.ball[look],one.row,end);one.row=end;}
       return one.canvas;
     }
-    // Painted when first wanted, every picture of the first shot waits for a new one, and a Chromecast takes a video frame or
-    // more over each. So they are painted while the ball is held, a little at a time, and stop for a shot.
+    const painted=(look,step)=>{const one=textures.get(look+step);return one && one.row===one.canvas.width;};
+    // So none is painted in the middle of play: they are painted while the ball is held, a little at a time, and stop for a
+    // shot. Until one is there the nearest that is stands in, so the first few are spread round the turn.
     let ahead=[], aheadOf="", timer=0, holding=false;
+    const turns=[0,12,6,18,3,9,15,21,...Array.from({length:24},(_,i)=>i).filter(i=>i%3)];
     function prepare(skins) {
       if(aheadOf!==skins.join()) {
         aheadOf=skins.join();ahead=[];
-        for(const skin of skins) {
-          for(let step=1;step<24;step++)ahead.push([skin,step]);
-          for(let row=30;row<=420;row+=30)ahead.push([skin,0,row]);
-        }
+        const rows=[];for(let row=30;row<sizeOf(large)+30;row+=30)rows.push([skins[0],large,row]);
+        for(const skin of skins)ahead.push(...turns.map(step=>[skin,step]));
+        ahead.splice(1,0,...rows);
       }
+      while(ahead.length && painted(ahead[0][0],ahead[0][1]))ahead.shift();
       if(timer || !ahead.length || typeof setTimeout!=="function")return;
       timer=setTimeout(()=>{
         timer=0;
@@ -144,7 +148,11 @@
       timer?.unref?.();
     }
     function ball(x,y,r,spin,look="classic") {
-      g.drawImage(texture(look,r>55 ? 0 : Math.floor(spin*24)%24),x-r,y-r,2*r,2*r);
+      // Off the rim a ball spins backwards: the same 24 pictures, counted the other way.
+      const step=(Math.floor(spin*24)%24+24)%24, near=r>Math.max(55,56*900/canvas.height);
+      let best=near && painted(look,large) ? large : painted(look,step) ? step : null;
+      for(let k=1;best===null && k<=12;k++)best=[step+k,step+24-k].map(n=>n%24).find(n=>painted(look,n)) ?? null;
+      g.drawImage(texture(look,best ?? 0),x-r,y-r,2*r,2*r);
     }
     function path(pts,fill,edge,width=1,closed=true) {
       g.beginPath();
@@ -173,6 +181,23 @@
       }
       return boards.get(name);
     }
+    // What stands on the boards, each piece in a picture of its own: the stand, the glass and the racks. Drawn shape by shape in
+    // every picture of a flight or a walk they halve a Chromecast's pace (12 a second, and 30 without them: a real Ultra,
+    // Dec 30 2026). So a piece is drawn once and then moved, sized and slanted to where the view has taken it, and drawn again
+    // when that no longer fits, one piece a picture.
+    const pieces=new Map();
+    // The slant that best takes the points `a` to `b`, and by how much it misses the worst of them.
+    function slant(a,b) {
+      const n=a.length, mean=(p,k)=>p.reduce((t,v)=>t+v[k],0)/n, ax=mean(a,0), ay=mean(a,1), bx=mean(b,0), by=mean(b,1);
+      let xx=0,xy=0,yy=0,xu=0,yu=0,xv=0,yv=0;
+      for(let i=0;i<n;i++) {
+        const x=a[i][0]-ax,y=a[i][1]-ay,u=b[i][0]-bx,v=b[i][1]-by;
+        xx+=x*x;xy+=x*y;yy+=y*y;xu+=x*u;yu+=y*u;xv+=x*v;yv+=y*v;
+      }
+      const det=xx*yy-xy*xy||1, A=(xu*yy-yu*xy)/det, C=(yu*xx-xu*xy)/det, B=(xv*yy-yv*xy)/det, D=(yv*xx-xv*xy)/det;
+      const m=[A,B,C,D,bx-A*ax-C*ay,by-B*ax-D*ay];
+      return {m,miss:Math.max(...a.map(([x,y],i)=>Math.hypot(A*x+C*y+m[4]-b[i][0],B*x+D*y+m[5]-b[i][1])))};
+    }
     function begin(pen) {
       g=pen;
       g.setTransform(canvas.height/900,0,0,canvas.height/900,0,0);
@@ -181,6 +206,7 @@
     function draw(f) {
       const h=900, w=h*canvas.width/canvas.height;
       begin(screen);
+      const scale=canvas.height/900;
       const {angle,s,c,range,eye,dist,center,horizon,P}=view(f,w), lift=f.lift||0;
       const look=f.look||{}, leatherOf=gold=>gold?"gold":named("ball",look.ball,"classic");
       const cord=looks.net[named("net",look.net,"white")], wood=named("court",look.court,"teal"), over=f.clock===0;
@@ -213,31 +239,33 @@
         path(ring(0,0,6.75,0,.211,Math.PI-.422),null,paint,8,false);
         for(const k of [-1,1])line(floor(k*6.6,-1.575),floor(k*6.6,1.415),paint,8);
         g.restore();
-        // The basket, in metres: padded base, boom, tempered glass in its frame and the clock on top.
-        // Every solid face turns away or toward the eye by itself, and is lit from the hall's roof.
-        const cam=[s*dist,eye,c*dist];
-        function solid(q,rgb,{flip=1,fade=.3}={}) {
-          for(const face of [[0,1,2,3],[7,6,5,4],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]]) {
-            const [A,B,,D]=face.map(i=>q[i]), u=B.map((v,i)=>v-A[i]), v=D.map((t,i)=>t-A[i]);
-            const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]], len=Math.hypot(...n)||1;
-            const to=cam.map((v,i)=>v-A[i]);
-            if(n[0]*to[0]+n[1]*to[1]+n[2]*to[2]<=0)continue;
-            const k=.62+.42*n[1]/len+.22*n[2]/len+.10*n[0]/len;
-            const pts=face.map(i=>P(q[i][0],q[i][1]*flip,q[i][2])), ys=pts.map(p=>p[1]), top=Math.min(...ys), low=Math.max(...ys);
-            // A thin brace, the arms and the frame are one tone: shaded, each face costs a TV as much as the whole base.
-            const tone=fade>.25?g.createLinearGradient(0,top,0,Math.max(low,top+1)):shine(rgb,k*(1-fade*.275));
-            if(fade>.25){tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));}
-            path(pts,tone,tone,1);
-          }
+        for(const one of standing)put(one);
+      }
+      // The basket, in metres: padded base, boom, tempered glass in its frame and the clock on top.
+      // Every solid face turns away or toward the eye by itself, and is lit from the hall's roof.
+      const cam=[s*dist,eye,c*dist], pad=[34,54,78], steel=[150,166,176];
+      function solid(q,rgb,{flip=1,fade=.3}={}) {
+        for(const face of [[0,1,2,3],[7,6,5,4],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]]) {
+          const [A,B,,D]=face.map(i=>q[i]), u=B.map((v,i)=>v-A[i]), v=D.map((t,i)=>t-A[i]);
+          const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]], len=Math.hypot(...n)||1;
+          const to=cam.map((v,i)=>v-A[i]);
+          if(n[0]*to[0]+n[1]*to[1]+n[2]*to[2]<=0)continue;
+          const k=.62+.42*n[1]/len+.22*n[2]/len+.10*n[0]/len;
+          const pts=face.map(i=>P(q[i][0],q[i][1]*flip,q[i][2])), ys=pts.map(p=>p[1]), top=Math.min(...ys), low=Math.max(...ys);
+          // A thin brace, the arms and the frame are one tone: shaded, each face costs a TV as much as the whole base.
+          const tone=fade>.25?g.createLinearGradient(0,top,0,Math.max(low,top+1)):shine(rgb,k*(1-fade*.275));
+          if(fade>.25){tone.addColorStop(flip>0?0:1,shine(rgb,k*(1+fade*.45)));tone.addColorStop(flip>0?1:0,shine(rgb,k*(1-fade)));}
+          path(pts,tone,tone,1);
         }
-        // A straight beam along the court's middle: from one end [y,z] to the other, so wide and so deep.
-        const beam=([y,z],[Y,Z],wide,deep,x=0,X=x)=>{
-          const L=Math.hypot(Y-y,Z-z)||1, dy=(Z-z)/L*deep/2, dz=-(Y-y)/L*deep/2, r=wide/2;
-          return [[x-r,y-dy,z-dz],[x+r,y-dy,z-dz],[x+r,y+dy,z+dz],[x-r,y+dy,z+dz],
-            [X-r,Y-dy,Z-dz],[X+r,Y-dy,Z-dz],[X+r,Y+dy,Z+dz],[X-r,Y+dy,Z+dz]];
-        };
-        const block=(x,y,z,X,Y,Z)=>[[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z],[x,y,z],[X,y,z],[X,Y,z],[x,Y,z]];
-        const pad=[34,54,78], steel=[150,166,176];
+      }
+      // A straight beam along the court's middle: from one end [y,z] to the other, so wide and so deep.
+      const beam=([y,z],[Y,Z],wide,deep,x=0,X=x)=>{
+        const L=Math.hypot(Y-y,Z-z)||1, dy=(Z-z)/L*deep/2, dz=-(Y-y)/L*deep/2, r=wide/2;
+        return [[x-r,y-dy,z-dz],[x+r,y-dy,z-dz],[x+r,y+dy,z+dz],[x-r,y+dy,z+dz],
+          [X-r,Y-dy,Z-dz],[X+r,Y-dy,Z-dz],[X+r,Y+dy,Z+dz],[X-r,Y+dy,Z+dz]];
+      };
+      const block=(x,y,z,X,Y,Z)=>[[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z],[x,y,z],[X,y,z],[X,Y,z],[x,Y,z]];
+      function stand() {
         const base=[[-.5,0,-1.84],[.5,0,-1.84],[.4,1.5,-2.1],[-.4,1.5,-2.1],[-.5,0,-3.4],[.5,0,-3.4],[.4,1.5,-3.2],[-.4,1.5,-3.2]];
         const ground=P(0,0,-2.6);
         g.fillStyle="#120d0a8c";g.beginPath();g.ellipse(ground[0],ground[1],ground[2]*(.82+Math.abs(s)*.55),ground[2]*.13,0,0,tau);g.fill();
@@ -259,6 +287,8 @@
           solid(beam([3.4,-1.5],[3.02,-.47],.045,.045,0,k*.66),steel,{fade:.1});
           solid(beam([3.44,-1.5],[3.86,-.47],.04,.04,0,k*.66),steel,{fade:.1});
         }
+      }
+      function glazing() {
         // The clock over the glass. It reads the game's own seconds and is dark when none is kept.
         solid(beam([3.5,-.62],[4.2,-.62],.07,.05),steel,{fade:.1});
         solid(block(-.33,4.1,-.72,.33,4.5,-.56),[26,31,40],{fade:.15});
@@ -280,8 +310,48 @@
         const iron=[232,74,22];
         solid(block(-.115,2.99,-.41,.115,3.12,-.375),iron,{fade:.25});
         solid([[-.17,3.03,-.17],[.17,3.03,-.17],[.17,3.052,-.17],[-.17,3.052,-.17],[-.1,3,-.375],[.1,3,-.375],[.1,3.052,-.375],[-.1,3.052,-.375]],iron,{fade:.25});
-        racks.forEach(one=>rack(...one));
-        if(aside)rack(f.spot,f.rack);
+      }
+      // A piece's corners in metres, and how far its shadow and its edges reach beyond them.
+      const corners=(x,ys,zs)=>ys.flatMap(y=>zs.flatMap(z=>[P(-x,y,z),P(x,y,z)]));
+      function piece(name,of,at,wide,paint,{near=false,below=0}={}) {
+        const one=pieces.get(name)||{};
+        pieces.set(name,one);
+        Object.assign(one,{paint,now:at,wide,below,want:of+"|"+canvas.height});
+        // Drawn for something else, or not drawn yet.
+        const same=one.of===one.want;
+        one.fit=!same ? null : at.every((p,i)=>p[0]===one.at[i][0]&&p[1]===one.at[i][1]) ? {m:[1,0,0,1,0,0],miss:0} : slant(one.at,at);
+        one.miss=one.fit ? one.fit.miss : Infinity;
+        one.close=near;
+        one.away=!one.close && (Math.max(...at.map(p=>p[0]))+wide<0 || Math.min(...at.map(p=>p[0]))-wide>w);
+        // What the edge of the screen cut off may have come into view.
+        if(one.fit && one.cut) {
+          const [A,B,C,D,E,F]=one.fit.m, x=one.x/scale, y=one.y/scale, X=x+one.w/scale, Y=y+one.h/scale;
+          if(A*x+C*(C>0?Y:y)+E>0&&one.cut&1 || A*X+C*(C>0?y:Y)+E<w&&one.cut&2 || D*Y+B*(B>0?x:X)+F<h&&one.cut&4)one.miss=Infinity;
+        }
+        return one;
+      }
+      function take(one) {
+        const xs=one.now.map(p=>p[0]), ys=one.now.map(p=>p[1]), spare=140;
+        const x=Math.min(...xs)-one.wide, X=Math.max(...xs)+one.wide, y=Math.min(...ys)-24, Y=Math.max(...ys)+24+one.below;
+        one.cut=(x<-spare?1:0)|(X>w+spare?2:0)|(Y>h+spare?4:0);
+        one.x=Math.floor(Math.max(x,-spare)*scale);one.y=Math.floor(Math.max(y,-spare)*scale);
+        one.w=Math.max(1,Math.ceil(Math.min(X,w+spare)*scale)-one.x);one.h=Math.max(1,Math.ceil(Math.min(Y,h+spare)*scale)-one.y);
+        one.canvas=one.canvas||surface(1);
+        // Only ever larger: a new size is a new picture for the TV to make room for.
+        for(const [side,n] of [["width",one.w],["height",one.h]])if(one.canvas[side]<n)one.canvas[side]=Math.ceil(n/64)*64;
+        const was=g, pen=one.canvas.getContext("2d");
+        pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,one.canvas.width,one.canvas.height);
+        begin(pen);pen.setTransform(scale,0,0,scale,-one.x,-one.y);one.paint();begin(was);
+        Object.assign(one,{of:one.want,at:one.now,fit:{m:[1,0,0,1,0,0],miss:0},miss:0,old:false});
+      }
+      function put(one) {
+        if(one.away)return;
+        if(one.close){one.paint();return;}
+        g.save();
+        if(one.miss===0)g.setTransform(1,0,0,1,one.x,one.y);
+        else {g.transform(...one.fit.m);g.translate(one.x/scale,one.y/scale);g.scale(1/scale,1/scale);}
+        g.drawImage(one.canvas,0,0,one.w,one.h,0,0,one.w,one.h);
+        g.restore();
       }
       // The clock's figures, which change ten times a second at the end.
       function digitsLit() {
@@ -392,12 +462,35 @@
       // Only a ball that goes wide of it can be behind it, so the rack mostly stays in the kept picture.
       const wide=b=>b && ((f.spot===4?-b.x:b.x)+.13)/(dist-b.z)>(Math.min(1.42,center*.8/500)-.25)/(dist-4.83);
       const aside=f.rack && !wide(old) && !wide(older);
+      // The pieces from the back to the front.
+      const stock=(k,balls)=>{
+        const a=angles[k], C=Math.cos(a), S=Math.sin(a), side=(k===4?-1:1)*Math.min(1.42,center*.8/500), at=[];
+        for(const x of [-.17,.17])for(const z of [4.83,5.81])for(const y of [0,1.1])at.push(P((side+x)*C+z*S,y,z*C-(side+x)*S));
+        return piece("rack"+k,balls.join()+leatherOf(),at,.2*Math.max(...at.map(p=>p[2])),()=>rack(k,balls),
+          // One beside the eye turns too fast to be moved: it would be drawn again in every picture.
+          {near:at.some(p=>p[2]>350)});
+      };
+      const standing=[
+        piece("stand","",[...corners(.5,[0],[-1.84,-3.4]),...corners(.4,[1.5],[-2.1,-3.2]),...corners(.15,[3.4],[-2.5]),...corners(.66,[3,3.88],[-.47])],1.5*P(0,0,-2.6)[2],stand,
+          // The base shows in the boards too.
+          {below:P(0,-.93,-2.1)[1]-P(0,0,-1.84)[1]+12}),
+        piece("glass",over?"horn":"",[...corners(.93,[2.9,3.95],[-.41]),...corners(.33,[4.5],[-.64]),...corners(.17,[3.03],[-.17])],.2*K,glazing),
+        ...racks.map(one=>stock(...one)),...(aside?[stock(f.spot,f.rack)]:[])], before=f.rack&&!aside?stock(f.spot,f.rack):null;
       // Drawn once and kept while the view stands still, which it does but for a raised ball and the walk. A page that slept may
       // have lost what it kept, so that is made again after a pause and every few seconds.
       const now=Date.now(), of=[canvas.width,canvas.height,angle,lift,range,wood,over,f.clock!==undefined,f.rack?[f.spot,f.rack,aside?1:0,leatherOf()]:""].join();
-      if(of!==last || now-lastAt>500)hall();
+      const slept=now-lastAt>500, still=of===last&&!slept, all=[...standing,before].filter(one=>one&&!one.away&&!one.close);
+      if(slept)for(const one of all)one.miss=Infinity;
+      if(still&&now-keptAt>4000){keptAt=now;keptOf="";for(const one of all)one.old=true;}
+      // Those that no longer fit at all are drawn now. Of the others one a picture: the one that fits worst, or in a view that
+      // stands still each once more, for itself.
+      const lost=all.filter(one=>one.miss>6), worst=all.reduce((a,b)=>b.miss>a.miss?b:a,all[0]);
+      const redo=still ? all.find(one=>one.miss||one.old) : worst?.miss>1.5 && worst;
+      for(const one of lost.length?lost:redo?[redo]:[])take(one);
+      const exact=!all.some(one=>one.miss||one.old);
+      if(!still || keptOf!==of && !exact)hall();
       else {
-        if(keptOf!==of || now-keptAt>4000) {
+        if(keptOf!==of) {
           kept=kept||surface(1);
           if(kept.width!==canvas.width || kept.height!==canvas.height){kept.width=canvas.width;kept.height=canvas.height;}
           begin(kept.getContext("2d"));hall();begin(screen);keptOf=of;keptAt=now;
@@ -406,7 +499,7 @@
       }
       holding=!f.spin && of===last;
       last=of;lastAt=now;
-      if(holding)prepare(f.rack?[leatherOf(),"gold"]:[leatherOf(f.gold)]);
+      if(holding)prepare(f.rack ? f.gold ? ["gold",leatherOf()] : [leatherOf(),"gold"] : [leatherOf(f.gold)]);
       if(f.clock!==undefined)digitsLit();
       older?.shadow();old?.shadow();if(show && f.spin)held.shadow();
       if(older && older.z<0)older.picture();
@@ -415,7 +508,7 @@
       net(false);rim(false);if(through)old.picture();if(show && inNet)held.picture(); net(true);rim(true);
       if(older && older.z>=0)older.picture();
       if(old && !through && old.z>=0)old.picture();
-      if(f.rack && !aside)rack(f.spot,f.rack);
+      if(before)put(before);
       if(show && !inNet && bz>=-.23)held.picture();
     }
     return {draw};
