@@ -227,17 +227,14 @@
     function apply() {
       if (timer != null) { o.clearTimer(timer); timer = null; }
       const decision = display.decide(o.now(), !!(o.holdLast && o.holdLast(state)));
-      // A fresh sequence still advances the wait and may change the
-      // gesture. Only write the parts that actually moved.
-      if (o.body.dataset.card !== decision.mode) o.body.dataset.card = decision.mode;
-      const screen = state && state.screen ? state.screen : "";
-      if (o.root.dataset.screen !== screen) o.root.dataset.screen = screen;
-      const hidden = decision.mode === "html";
-      if (o.root.hidden !== hidden) o.root.hidden = hidden;
+      o.body.dataset.card = decision.mode;
+      // The waiting backdrop matches the screen the picture will show.
+      o.root.dataset.screen = state && state.screen ? state.screen : "";
+      o.root.hidden = decision.mode === "html";
       if (decision.mode === "picture") {
         const url = urls.get(decision.id);
         if (o.image.src !== url) o.image.src = url;
-        if (o.image.hidden) o.image.hidden = false;
+        o.image.hidden = false;
         // A picture the state asked for, newly on screen (a draft, then its
         // sharp picture): how long after it was asked for.
         if (o.onShown && decision.id === display.expected && reported !== url) {
@@ -246,10 +243,10 @@
           o.onShown({ id: decision.id, width: picture ? picture.width : 0, waited: Math.max(0, Math.round(o.now() - display.since)) });
         }
       } else {
-        if (!o.image.hidden) o.image.hidden = true;
+        o.image.hidden = true;
       }
       const hold = decision.mode === "picture" && state && state.hold > 0 ? state.hold : 0;
-      if (o.hold.hidden !== !hold) o.hold.hidden = !hold;
+      o.hold.hidden = !hold;
       if (hold) o.renderHold(o.hold, hold, "Keep holding");
       // The setup: its hold ring where the picture has it, filling live as
       // on the phone, and hidden at rest as there.
@@ -258,7 +255,7 @@
         const picture = setup ? meta.get(decision.id) : null;
         const progress = setup && state.positioning.canHold ? state.positioning.progress : 0;
         const place = progress > 0 && picture ? ringPlacement(picture.ring, picture, o.view()) : null;
-        if (o.ring.hidden !== !place) o.ring.hidden = !place;
+        o.ring.hidden = !place;
         if (place) o.renderRing(o.ring, place, progress);
       }
       if (decision.wait > 0) timer = o.setTimer(apply, decision.wait + 20);

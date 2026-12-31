@@ -155,7 +155,7 @@
     }
     function decode(blob, file) {
       if (typeof window.createImageBitmap === "function" && options.bitmaps !== false) {
-        const wanted = file.native || (plan.resize === 1 && !file.fit) ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
+        const wanted = plan.resize === 1 && !file.fit ? window.createImageBitmap(blob) : window.createImageBitmap(blob, { resizeWidth: file.width, resizeHeight: file.height, resizeQuality: "high" });
         return wanted.then((image) => ({ image, width: image.width, height: image.height }));
       }
       return new Promise((ok, no) => {
@@ -182,7 +182,6 @@
         if (mine !== epoch) return;
         manifest = json;
         plan = currentMemoryPlan();
-        locker.configure(plan);
         // The wide photos replace the regular pair in the decode budget, even on the smallest Cast.
         const home = core.stadiumFiles(manifest, plan, 0);
         const list = core.files(manifest, plan).map(file => {
@@ -217,11 +216,10 @@
       return wait;
     }
     function close(picture) { try { if (picture.image.close) picture.image.close(); } catch (error) { /* gone */ } }
-    const heldMB = () => Math.round((heldBytes + locker.bytes) / 1e5) / 10;
+    const heldMB = () => Math.round(heldBytes / 1e5) / 10;
     const pictures = {
       get manifest() { return manifest; }, get set() { return plan ? plan.set : "small"; }, get brushes() { return brushes; },
-      get layers() { return plan && compact(plan) ? layers : null; },
-      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => name === "PenaltyPeople" ? locker.picture("people") : held.get(name) || null,
+      plate: (name) => held.get(name) || null, posts: (name) => held.get(name + "Posts") || null, layer: (name) => held.get(name) || null, sheet: (name) => held.get(name) || null,
       // A weak dongle keeps the aurora's sky still, as pickleball's does.
       stadium: (_, name) => held.get(name) || null,
       get seconds() { return weak || activeGround !== 1 ? null : now() / 1000; }
@@ -243,29 +241,22 @@
       stop();
       letGo();
     }
-    // Compact Cast clients load ready-made patches. Packaged offline TVs
-    // and full-size screens keep using their local high-resolution recipe.
-    const compact = p => p.set === "small" && !options.localImages;
-    const patch = (name, id) => id ? {url: "locker/" + name + "-" + id + ".webp", native: true} : null;
-    const locker = tvGame.createLockerLayers({
-      people: p => core.peopleFile(manifest, p),
-      layout: (p,w) => compact(p) && (w[0] || w[1] || w[2] || w[6] >= 0) && {info: "locker/poses.json"},
-      kit: (p,w) => compact(p) && patch("kit", w[0]),
-      boots: (p,w) => compact(p) && patch("boots", w[1]),
-      gloves: (p,w) => compact(p) && patch("gloves", w[2]),
-      light: (p,w) => compact(p) && w[6] >= 0 && patch("skin", 2),
-      dark: (p,w) => compact(p) && w[6] >= 0 && patch("skin", 1)
-    }, {
-      get, decode, close,
-      came(picture) { generation += 1; if (picture) warm(picture); },
-      failed(error) { report("people", error); }
-    });
-    let selected = null;
-    const layers = {
-      get revision() { return generation; },
-      get layout() { const result = locker.appearance("layout", selected); return result && result.art; },
-      picture: locker.picture
-    };
+    // Optional. Old senders keep the original 37-image plan. Never delay the pitch
+    // or stall the match if a deployed TV is missing the appearance sheet.
+    let askedForPeople = false;
+    function loadPeople() {
+      if (askedForPeople || !manifest || !manifest.people || !plan || !wanted) return;
+      const mine = epoch, spec = core.peopleFile && core.peopleFile(manifest, plan);
+      if (!spec) return;
+      askedForPeople = true;
+      get(spec.url, "blob", 1).then(blob => mine === epoch ? decode(blob,spec) : null).then(picture => {
+        if (!picture) return;
+        if (mine !== epoch) { close(picture); return; }
+        held.set(spec.key,picture);
+        heldBytes += picture.width * picture.height * 4;
+        lastKey = ""; stillKey = "";
+      }).catch(error => { if (mine === epoch) report("people", error); });
+    }
     // Load only the current stadium and publish both views together. A late response from the
     // previous match must never replace the new ground or keep an extra set of bitmaps alive.
     let currentGround = 0, activeGround = 0, incoming = null, latestSky = null;
@@ -302,7 +293,7 @@
       });
     }
     function letGo() {
-      locker.release(); selected = null; currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
+      askedForPeople = false; currentGround = 0; activeGround = 0; incoming = null; latestSky = null;
       brushes = null;
       epoch += 1;
       held.forEach(close);
@@ -345,7 +336,7 @@
 
     let view = "off", readyWords = null, resultWords = null, words = core.matchWords(null);
     let drawn = false, raf = 0, running = false, debug = false, lastKey = "", stillKey = "", lastPeople = {}, generation = 0;
-    const stats = { repeats: 0, draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
+    const stats = { draws: [], drawMs: [], frames: 0, missing: 0, skipped: 0, since: now(), lastDraw: null, stale: 0, queue: 0 };
 
     // A person whose picture did not come keeps the last picture drawn of them, where they were: never nobody in goal.
     function withPeople(scene) {
@@ -366,15 +357,14 @@
     }
 
     // Draws the frame for TV time `local`; true when something was drawn.
-    function drawAt(local, tick) {
+    function drawAt(local) {
       const shown = core.sceneAt(playout, local, manifest);
       if (!shown || !ctx || !canvas.width) return false;
-      if (!drawn && locker.waiting(matchAt, local)) return false;
       renderHUD(shown.hud);
       // Paused in the dark between two kicks, the stadium shows behind the words: a TV that waits is never black.
       const waits = !!shown.hud && (shown.hud.p === 1 || shown.hud.p === 2);
       const key = shown.key + ":" + generation + ":" + canvas.width + (waits ? ":p" : "");
-      if (key === lastKey) { if (tick) stats.repeats++; return false; }
+      if (key === lastKey) return false;
       const scene = waits ? Object.assign({}, shown.scene, { ops: shown.scene.ops.filter((op) => op.k !== "d") }) : shown.scene;
       const started = now(), missing = core.paint(ctx, withPeople(scene), canvas.width, canvas.height, pictures);
       lastKey = key; stillKey = "";
@@ -475,7 +465,7 @@
       }
       if (s.told && drawn) starting = null;
     }
-    function resetStats(t) { stats.repeats = 0; stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
+    function resetStats(t) { stats.draws = []; stats.drawMs = []; stats.frames = 0; stats.missing = 0; stats.skipped = 0; stats.since = t; stats.lastDraw = null; }
 
     function cover(waiting) {
       if (window.RallycadeLoading && window.RallycadeLoading.wait) window.RallycadeLoading.wait("penalties", waiting);
@@ -503,13 +493,12 @@
     // MARK: Loop and stats
 
     let lastTick = null, lastTickGap = 0, arrivals = [];
-    let armedAt = 0;
     function frame() {
       raf = 0;
       if (!running) return;
       const t = now();
       if (view === "match") {
-        const drew = drawAt(t, true);
+        const drew = drawAt(t);
         stepStart(t, drew);
         if (!starting && perf && !options.canvasWidth && perf.frame(t, drew, currentPlan(), canvas.width)) { sizeCanvas(); drawAt(t); }
       }
@@ -519,7 +508,7 @@
       maybeReport();
       raf = requestAnimationFrame(frame);
     }
-    function start() { if (running) return; running = true; armedAt = now(); lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
+    function start() { if (running) return; running = true; lastTick = null; if (!options.manualClock) raf = requestAnimationFrame(frame); }
     function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     function averageGap() {
       if (arrivals.length < 3) return 33;
@@ -540,7 +529,7 @@
       };
       // Cricket's warm reports: one in the match's first 8 s while pictures still load, or with one missing, says `warm`, so
       // no phone paces from the decoding. `weak: 1` on a weak dongle.
-      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loadedAt === null || locker.pending ? 1 : 0, missing: message.missing }, weak, stats.repeats, seconds)
+      const sent = tvGame ? tvGame.report(message, { sinceOn: shownAt !== null ? t - shownAt : null, loading: loadedAt === null ? 1 : 0, missing: message.missing }, weak)
         : Object.assign(message, weak ? { weak: 1 } : {});
       if (view === "match") send(sent);
       resetStats(t);
@@ -558,7 +547,6 @@
       if (!message || typeof message !== "object") return;
       switch (message.t) {
         case "hello": {
-          if (perf) perf.reset();
           debug = message.debug === 1;
           const x = message.x && typeof message.x === "object" ? message.x : {}, nextWeak = x.weak === 0 || x.weak === 1 ? x.weak === 1 : weakDongle;
           statsEvery = Number(message.stats) >= 500 ? Number(message.stats) : 2000;
@@ -581,15 +569,11 @@
           if (view !== "match") setView({ v: "match" });
           const decoded = core.decodeFrame(message);
           if (!decoded) return;
+          if ((Number.isInteger(message.look) && message.look >= 0 && message.look < 128) || (Array.isArray(message.outfit) && message.outfit.length === 6)) loadPeople();
           loadStadium(decoded.scene.stadium);
           const local = now();
           const stalled = running && lastTick !== null && pickleballCore.arrivalStalled(local - lastTick, lastTickGap, weak);
           if (playout.add(decoded, local, stalled)) {
-            if (running && view === "match" && !options.manualClock) {
-              tvGame.recoverLoop(local, lastTick, armedAt, starting, stop, start);
-            }
-            selected = core.wear(message);
-            locker.select(selected);
             stats.frames += 1; stats.skipped += decoded.skipped;
             arrivals.push(local); if (arrivals.length > 20) arrivals.shift();
           }
@@ -615,7 +599,7 @@
       get view() { return view; }, get drawn() { return drawn; }, get weak() { return weak; }, get canvas() { return canvas; }, get root() { return root; },
       get canvasPlan() { return currentPlan(); }, get memoryPlan() { return plan || currentMemoryPlan(); },
       loaded: () => loadedAt !== null, get failed() { return failed; },
-      stats: () => maybeReport(true), held: () => ({ files: held.size + locker.files, mb: heldMB(), plan: plan ? plan.name : null, releases }),
+      stats: () => maybeReport(true), held: () => ({ files: held.size, mb: heldMB(), plan: plan ? plan.name : null, releases }),
       release() { cover(false); stop(); letGo(); asked = false; }
     };
   }
@@ -675,12 +659,11 @@
     return {
       penalties,
       // On a TV: its own channel, beside the other games'.
-      cast(context, options, system, acceptsChannel = () => true) {
+      cast(context, options, system) {
         let sender = null, gone = 0;
         say = (message) => { if (sender) context.sendCustomMessage(NAMESPACE, sender, message); };
         options.customNamespaces[NAMESPACE] = system.MessageType.JSON;
         context.addCustomMessageListener(NAMESPACE, (event) => {
-          if (!acceptsChannel(event)) return;
           sender = event.senderId;
           window.clearTimeout(gone);
           const next = window.RallycadePenaltiesCore.gameAfter(page.current(), event.data);

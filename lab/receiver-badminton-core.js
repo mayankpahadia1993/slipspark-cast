@@ -135,8 +135,7 @@
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = width / STAGE.width, manifest = pictures.manifest || {}, set = pictures.set;
     const extra = scene.wear && pictures.appearance && pictures.appearance(scene.wear);
-    if (extra && looks && !extra.painter) extra.painter = looks.painter();
-    const outfit = extra && looks && extra.painter(scene.wear, extra.art, extra.image);
+    const outfit = extra && looks && looks.make(scene.wear,extra.art,extra.image);
     const flat = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; };
     // An ellipse on the floor.
     const ring = (op) => { ctx.beginPath(); ctx.ellipse(op.x * k, op.y * k, Math.max(0.1, op.across * k), Math.max(0.1, op.up * k), 0, 0, Math.PI * 2); };
@@ -265,7 +264,6 @@
 
   return { VERSION, LETTERS, STAGE, DARK, JUMP, SHUTTLE_JUMP, decodeOp, decodeFrame, blend, turnTo, createPlayout: game.createPlayout, sceneAt, brushes, paint, emptyScene, matchWords, hudView, readyView, resultView,
     appearance(plan, wear) {
-      if (wear && !looks.needsImage(wear)) return wear[3] ? { info:"looks.json" } : null;
       const n = wear && wear[1] >= 2 && wear[1] <= 4 ? wear[1] : "";
       // Keep the photographed kit at player density and within the complete
       // 22/48 MB working sets on Chromecast. Other three kits stay on disk.

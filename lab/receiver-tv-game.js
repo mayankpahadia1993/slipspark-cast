@@ -69,41 +69,26 @@
     const o = options || {};
     const core = scene();
     const watch = core.createRateWatch({ minFps: o.minFps || core.CANVAS.minFps });
-    const dongle = core.createDongleWatch({ uneven: o.game === "boxing" });
     let narrowedPlan = null;
     return {
       watch,
       // One animation frame at `now` (ms), `drew` whether it drew, on a plan and canvas `canvasWidth` wide: true once,
       // when the canvas should narrow (as cricket's stadium: `plan.adaptive && canvas.width > CANVAS.narrow`).
       frame(now, drew, chosen, canvasWidth) {
-        if (narrowedPlan || !chosen) return false;
-        const smaller = dongle.frame(now, drew, chosen, canvasWidth);
-        if (smaller) { narrowedPlan = smaller; return true; }
-        if (!chosen.adaptive || !(canvasWidth > core.CANVAS.narrow)) return false;
+        if (narrowedPlan || !chosen || !chosen.adaptive || !(canvasWidth > core.CANVAS.narrow)) return false;
         if (!watch.tick(now, drew)) return false;
         narrowedPlan = { width: core.CANVAS.narrow, adaptive: false, why: "slow", weak: false };
         try { if (o.storage) o.storage.setItem(keys(o.game, o.pathname).own, JSON.stringify({ ua: String(o.ua || ""), width: core.CANVAS.narrow })); } catch (error) { /* measured again next cast */ }
         return true;
       },
       narrowed() { return narrowedPlan; },
-      reset() {
-        watch.reset();
-        dongle.reset();
-        if (narrowedPlan && narrowedPlan.light) narrowedPlan = null;
-      }
+      reset() { watch.reset(); }
     };
   }
 
   // `stats` as measured; `state` as cricket's warmReport takes it ({sinceOn, uploading, received, loading, missing});
   // `weak`: the TV draws its weak plan.
-  function report(stats, state, weak, repeats, seconds) {
-    // Both phones use fps as the light game's display loop. Between turns a
-    // callback can present the same picture without repainting it. Only count
-    // those measured callbacks, never loading, manual draws or a stalled loop.
-    // Preserve the paint rate and the actual gaps for diagnosis.
-    if (!weak && repeats > 0 && seconds > 0 && stats.frames > 0 && stats.fps > 0 && !stats.missing) {
-      stats = Object.assign({}, stats, { drawFps: stats.fps, fps: Math.round((stats.fps + repeats / seconds) * 10) / 10 });
-    }
+  function report(stats, state, weak) {
     const out = scene().warmReport(stats, state || {});
     if (weak) return Object.assign(out === stats ? Object.assign({}, stats) : out, { weak: 1 });
     return out;
@@ -111,86 +96,6 @@
 
   // A phone that opts in can wait 25 s. Keep five seconds for transport and a lost reply.
   const START = { cap: 3500, waitCap: 20000, fresh: 350, steadyFrames: 8, steadyGap: 45, steadyCap: 1200 };
-
-  // Start optional art on the first accepted packet, even when it arrives
-  // before the manifest. Keep at most one selection. Drawing never starts a
-  // fetch and no late completion may replace a newer match's pictures.
-  function createLocker({ fileFor, get, decode, close, came, failed }) {
-    let plan = null, wear = null, request = null, picture = null, extra = null, pending = false;
-    function same(a, b) {
-      return a === b || !!(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
-    }
-    function clear() {
-      if (picture) close(picture);
-      request = picture = extra = null;
-      pending = false;
-    }
-    async function load(file) {
-      try {
-        const [art, blob] = await Promise.all([
-          file.info ? get(file.info, "json", 2) : null,
-          file.url ? get(file.url, "blob", 1) : null
-        ]);
-        if (request !== file) return;
-        const next = blob ? await decode(blob, file) : null;
-        if (request !== file) { if (next) close(next); return; }
-        pending = false;
-        picture = next;
-        extra = { art, image: next && next.image };
-        came(next);
-      } catch (error) {
-        if (request !== file) return;
-        pending = false;
-        failed(error);
-      }
-    }
-    function prepare() {
-      const file = wear && plan && fileFor(plan, wear);
-      if (request && file && request.url === file.url && request.info === file.info) return;
-      clear();
-      if (!file) return;
-      pending = true;
-      request = Object.assign({}, file);
-      load(request);
-    }
-    return {
-      configure(value) { plan = value; prepare(); },
-      select(value) {
-        if (same(value, wear)) return;
-        wear = value;
-        prepare();
-      },
-      appearance(value) { return same(value, wear) ? extra : null; },
-      waiting(start, now) { return pending && start !== null && now - start < START.cap; },
-      release() { clear(); plan = wear = null; },
-      get picture() { return picture; },
-      get bytes() { return picture ? picture.width * picture.height * 4 : 0; },
-      get pending() { return pending; }
-    };
-  }
-
-  // Games with independent pieces keep unchanged sheets when one slot
-  // changes. All selected sheets share the same opening deadline. A missing
-  // or late piece uses the normal loader's fallback and release rules.
-  function createLockerLayers(recipes, options) {
-    const slots = {};
-    for (const [key, fileFor] of Object.entries(recipes)) {
-      slots[key] = createLocker(Object.assign({}, options, { fileFor }));
-    }
-    const all = Object.values(slots);
-    return {
-      configure(plan) { for (const s of all) s.configure(plan); },
-      select(wear) { for (const s of all) s.select(wear); },
-      release() { for (const s of all) s.release(); },
-      waiting(start, now) { return all.some(s => s.waiting(start, now)); },
-      get pending() { return all.some(s => s.pending); },
-      get bytes() { return all.reduce((sum, s) => sum + s.bytes, 0); },
-      get files() { return all.reduce((n, s) => n + (s.picture ? 1 : 0), 0); },
-      picture(key) { return slots[key].picture; },
-      appearance(key, wear) { return slots[key].appearance(wear); }
-    };
-  }
-
   function starting(at, wait) {
     return { at, wait, shown: null, steady: 0, last: null, freshAt: null, told: false };
   }
@@ -216,116 +121,5 @@
     return { steady, settled, expired };
   }
 
-  // On resume some webviews drop the callback that was queued before sleep.
-  // Rearm only on a valid packet for the currently running match. A fresh
-  // callback must still earn its own steady draws before play can start.
-  function recoverLoop(now, lastTick, matchAt, starting, stop, start) {
-    if (now - Math.max(lastTick || 0, matchAt || 0) < 750) return;
-    if (starting) {
-      starting.last = null;
-      starting.previous = null;
-      starting.steady = 0;
-    }
-    stop();
-    start();
-  }
-
-  // Live play almost always appends at the tail. A corrected frame can
-  // replace any stamp, and changing its picture alone keeps the existing
-  // score. Search backwards from the newest packet (normally 0-3 steps).
-  function createFrameWindow(keepMs) {
-    const frames = [], huds = [];
-    function index(list, stamp) {
-      let i = list.length - 1;
-      while (i >= 0 && Number(list[i].s) > stamp) i--;
-      return i;
-    }
-    function put(list, item) {
-      const i = index(list, item.s);
-      if (i >= 0 && list[i].s === item.s) list[i] = item;
-      else if (i + 1 === list.length) list.push(item);
-      else list.splice(i + 1, 0, item);
-    }
-    return {
-      frames,
-      add(frame, hud) {
-        put(frames, frame);
-        if (hud) put(huds, { s: frame.s, h: hud });
-        const from = frames[frames.length - 1].s - keepMs;
-        while (frames.length && frames[0].s < from) frames.shift();
-        // A scoreboard change can outlive the frame that brought it.
-        while (huds.length > 1 && huds[1].s < from) huds.shift();
-      },
-      at(stamp) { return index(frames, stamp); },
-      hud(stamp) { return huds.length ? huds[Math.max(0, index(huds, stamp))].h : null; },
-      reset() { frames.length = huds.length = 0; }
-    };
-  }
-
-  // The four frame-stream games share one network clock. Keep the full tail
-  // through congestion. Retire it early only after twelve individually timed,
-  // synced arrivals with a narrow spread. Draining a queue in a burst, a
-  // redraw of the same instant or a stalled TV cannot qualify as recovery.
-  function createDelay(bounds) {
-    const samples = [];
-    let lastStamp, lastArrival, low, high, run, congested, sorted;
-    function reset() {
-      samples.length = run = 0;
-      lastStamp = lastArrival = sorted = null;
-      congested = false;
-    }
-    reset();
-    return {
-      reset,
-      add(stamp, local, lag, synced, stalled) {
-        const sentGap = stamp - lastStamp, gap = local - lastArrival;
-        lastStamp = stamp;
-        lastArrival = local;
-        if (stalled) { run = 0; return; }
-        samples.push(lag);
-        if (samples.length > bounds.window) samples.shift();
-        sorted = null;
-        if (lag >= bounds.start) congested = true;
-        if (!synced || !(lag >= 0 && lag <= 60) || sentGap < 10 || sentGap > 85 || gap < 10 || gap > 85) {
-          run = 0;
-          return;
-        }
-        if (!run || lag < high - 18 || lag > low + 18) {
-          low = high = lag;
-          run = 1;
-        } else {
-          low = Math.min(low, lag);
-          high = Math.max(high, lag);
-          run++;
-        }
-        if (congested && run >= 12) {
-          samples.splice(0, samples.length - 12);
-          congested = false;
-        }
-      },
-      target(frameGap, fast) {
-        if (samples.length < 8) return bounds.start;
-        // The display clock normally queries twice per packet. Sort once.
-        if (!sorted) sorted = samples.slice().sort((a, b) => a - b);
-        const tail = sorted[Math.floor(sorted.length * 0.9)];
-        if (fast && sorted.length >= 20 && frameGap > 0 && frameGap <= 52 &&
-            tail <= 50 && tail >= 0 && tail - sorted[Math.floor(sorted.length * 0.1)] <= 18) {
-          // Fast play still has the same jitter and warmup checks. Preserve
-          // the half-frame reserve for games without their own timing.
-          return Math.max(bounds.fastMinimum || 50, tail + frameGap * (bounds.fastFrames || 0.5) + bounds.margin);
-        }
-        return Math.max(bounds.least, Math.min(bounds.most, tail + (frameGap || 33) + bounds.margin));
-      },
-      settle(delay, target, dt) {
-        const ms = Math.max(0, Math.min(100, Number.isFinite(dt) ? dt : 33));
-        if (target > delay) return Math.min(target, delay + bounds.up * ms / 1000);
-        // Up to 1.33 extra ms per 60 Hz draw while recovering. Resume the
-        // original gentle descent near normal or if arrivals turn uneven.
-        const down = run >= 12 && delay > bounds.start ? 2 * bounds.down : bounds.down;
-        return Math.max(target, delay - down * ms / 1000);
-      }
-    };
-  }
-
-  return { createDelay, createFrameWindow, recoverLoop, plan, width, createPerf, report, remembered, keys, starting, opening, createLocker, createLockerLayers };
+  return { plan, width, createPerf, report, remembered, keys, starting, opening };
 });
