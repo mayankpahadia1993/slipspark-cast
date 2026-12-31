@@ -380,7 +380,10 @@
     // between a match's outfit loading and its first court: 4 times of 4 with coloured sheets, which are canvases, and
     // never with a plain outfit, whose sheets are images. `x.outfit: "image"` keeps a coloured sheet as an image too,
     // which the TV may drop and decode again. `x.marks: 1` says each step of the start before it is taken.
-    let outfitImages = false, marks = false;
+    // Receiver 226: the marks put one 38.7 s stall inside the frames that first draw the coloured sheets. A canvas nobody
+    // has drawn yet may still hold its whole recipe (the photograph and every layer), so the first frames would colour all
+    // seven at once. `x.outfit: "flush"` reads one pixel of each as it is made, so each is coloured there and then.
+    let outfitImages = false, outfitFlush = false, marks = false;
     function mark(w) { if (marks) send({ t: "mark", w, at: Math.round(now()) }); }
     function asImage(canvas) {
       if (!outfitImages || !canvas.toBlob) return canvas;
@@ -476,8 +479,9 @@
           entry.scale = compact.scale;
           if (image.removeAttribute) image.removeAttribute("src");
         }
+        if (outfitFlush) c.getImageData(0, 0, 1, 1);
         const kept = await asImage(canvas);
-        mark("outfit " + entry.name + " " + (kept === canvas ? "canvas" : "image"));
+        mark("outfit " + entry.name + " " + (kept !== canvas ? "image" : outfitFlush ? "flush" : "canvas"));
         return kept;
       }).catch(() => image);
       printing = work.then(() => {});
@@ -1381,6 +1385,7 @@
           farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
           outfitImages = !!(message.x && typeof message.x === "object" && message.x.outfit === "image");
+          outfitFlush = !!(message.x && typeof message.x === "object" && message.x.outfit === "flush");
           marks = !!(message.x && typeof message.x === "object" && message.x.marks === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
           helloSheets = Array.isArray(message.sheets) ? message.sheets : [];
