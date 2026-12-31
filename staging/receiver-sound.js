@@ -33,7 +33,7 @@
     pickleball: PADDLE,
     badminton: PADDLE,
     penalties: ["cricket-pitch", "pickleball-net-1", "pickleball-paddle-hard-1", ...CROWD],
-    basketball: [...["bounce", "glass", "horn", "rim", "swish", "swish2"].map((name) => "basketball-" + name), "pickleball-crowd-applause", "pickleball-crowd-murmur"],
+    basketball: [...["bounce", "glass", "horn", "rim", "swish", "swish2"].map((name) => "basketball-" + name), ...CROWD],
     boxing: ["boxing_bell_one", "boxing_bell_three", ...numbered("boxing_block_", 2), "boxing_clapper", ...numbered("boxing_head_heavy_", 3),
       ...numbered("boxing_head_light_", 3), ...numbered("boxing_mitt_", 3), "boxing_thud", "boxing_tick", ...numbered("boxing_whoosh_", 2),
       ...CROWD.filter((name) => !name.endsWith("applause"))]
