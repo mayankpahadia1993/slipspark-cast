@@ -51,7 +51,7 @@
   // BOXING.md "The TV"), on staging's receiver 145 (the filmed batting); cricket and pickleball as 145. The game state's
   // `game` may say boxing, which lets go of the other games' pictures.
   // Receiver 147: the near paddle can follow the newest frame while the court buffers.
-  const RECEIVER_VERSION = 221;
+  const RECEIVER_VERSION = 228;
   const core = window.RallycadePickleballCore;
   const sceneCore = window.RallycadeSceneCore;
   // Receiver 109: cricket's canvas plan, rate watch and warm reports, through the layer every game uses
@@ -376,14 +376,15 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
-    // Dec 31 2026, bench switches only (the hello's `x`, off for every phone). An Ultra on 188 and 221 stopped answering
-    // between a match's outfit loading and its first court: 4 times of 4 with coloured sheets, which are canvases, and
-    // never with a plain outfit, whose sheets are images. `x.outfit: "image"` keeps a coloured sheet as an image too,
-    // which the TV may drop and decode again. `x.marks: 1` says each step of the start before it is taken.
-    // Receiver 226: the marks put one 38.7 s stall inside the frames that first draw the coloured sheets. A canvas nobody
-    // has drawn yet may still hold its whole recipe (the photograph and every layer), so the first frames would colour all
-    // seven at once. `x.outfit: "flush"` reads one pixel of each as it is made, so each is coloured there and then.
-    let outfitImages = false, outfitFlush = false, marks = false;
+    // Dec 31 2026: an Ultra stopped answering between a match's newer outfit loading and its first court, on 188 in 6 of
+    // 19 openings. Marks put one 38.7 s stall inside the frames that first draw the coloured sheets. A canvas nobody has
+    // drawn yet may still hold its whole recipe (the photograph and every layer), so the first frames would colour all
+    // seven at once. Receiver 228 reads one pixel of each on a Chromecast as it is made, so each is coloured there and then:
+    // 0 of 21 openings froze that way and 2 of 27 without it, which alone does not prove that this step is the cure.
+    // Bench switches (the hello's `x`, which no phone sends): `x.outfit: "canvas"` leaves that read out, `"image"` keeps a
+    // coloured sheet as an image, which the TV may drop and decode again. `x.marks: 1` says each step of the start.
+    // The TV's reports say how many it finished (`finished`), and both phones write that down.
+    let outfitImages = false, outfitFlush = true, finished = 0, marks = false;
     function mark(w) { if (marks) send({ t: "mark", w, at: Math.round(now()) }); }
     function asImage(canvas) {
       if (!outfitImages || !canvas.toBlob) return canvas;
@@ -479,9 +480,10 @@
           entry.scale = compact.scale;
           if (image.removeAttribute) image.removeAttribute("src");
         }
-        if (outfitFlush) c.getImageData(0, 0, 1, 1);
+        const flushed = !!compact && outfitFlush;
+        if (flushed) { c.getImageData(0, 0, 1, 1); finished += 1; }
         const kept = await asImage(canvas);
-        mark("outfit " + entry.name + " " + (kept !== canvas ? "image" : outfitFlush ? "flush" : "canvas"));
+        mark("outfit " + entry.name + " " + (kept !== canvas ? "image" : flushed ? "flush" : "canvas"));
         return kept;
       }).catch(() => image);
       printing = work.then(() => {});
@@ -1342,6 +1344,7 @@
       };
       // Receiver 112: the bench's pinned sheets (`x.pin: 1`), MB decoded.
       if (pinSheets) message.pinned = Math.round(pinnedBytes / 1e5) / 10;
+      if (finished) message.finished = finished;
       // Receiver 109: cricket's warm reports (RallycadeTVGame.report, core.warmReport): one in the match's first 8 s while
       // its pictures still load or a sprite was missing says `warm`, its rate as `wfps`/`wgap`, so no phone paces from
       // the decoding. `weak: 1` on the weak plan (receiver 106).
@@ -1385,7 +1388,7 @@
           farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
           outfitImages = !!(message.x && typeof message.x === "object" && message.x.outfit === "image");
-          outfitFlush = !!(message.x && typeof message.x === "object" && message.x.outfit === "flush");
+          outfitFlush = !(message.x && typeof message.x === "object" && (message.x.outfit === "canvas" || message.x.outfit === "image"));
           marks = !!(message.x && typeof message.x === "object" && message.x.marks === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
           helloSheets = Array.isArray(message.sheets) ? message.sheets : [];
