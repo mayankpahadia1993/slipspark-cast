@@ -1,12 +1,12 @@
 {
   "environment": "staging",
-  "commit": "69db922b040394f8933a5ca88d7d4c62d8eed288",
-  "subject": "One cast on our test TV: remove Cricket pictures saved in a form 188 and 227 can't read",
-  "receiverTree": "87e1ce31bd4bdb622b70eb51fe1d75d401e7e7d6",
+  "commit": "c0e592f16f0fa046db04271542305e39621a4b83",
+  "subject": "The public-page test expects Soccer open and Badminton and Boxing closed",
+  "receiverTree": "bb471d332786d8b5ab4d7a8844babc2495a633f7",
   "revision": 227,
-  "deployedAt": "2026-12-31T13:02:45Z",
+  "deployedAt": "2026-12-31T13:09:01Z",
   "previous": {
-    "tree": "bb471d332786d8b5ab4d7a8844babc2495a633f7",
+    "tree": "87e1ce31bd4bdb622b70eb51fe1d75d401e7e7d6",
     "changed": [
       "index.html"
     ]

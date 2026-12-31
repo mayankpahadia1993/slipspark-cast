@@ -340,26 +340,6 @@
        over the stadium, its HUD and the pickleball court. Written by the module on each show; hidden otherwise. -->
   <section id="specials" class="specials" hidden aria-live="polite" aria-label="Specials in play"></section>
   <!-- ?v= keeps a Chromecast from mixing cached files of two receiver versions. -->
-  <script>
-    // One cast on our own test TV, never for players: removes the Cricket pictures testers' pages 206 to 226 saved with their
-    // size inside, which this page can't read, and says how many through the page's own error report.
-    (function () {
-      var open = indexedDB.open("rallycade-scene-staging", 1);
-      open.onupgradeneeded = function () { open.result.createObjectStore("images"); };
-      open.onsuccess = function () {
-        var all = 0, gone = 0, write = open.result.transaction("images", "readwrite"), walk = write.objectStore("images").openCursor();
-        walk.onsuccess = function () {
-          var at = walk.result; if (!at) return;
-          all += 1; if (!(at.value instanceof Blob)) { gone += 1; at.delete(); }
-          at.continue();
-        };
-        write.oncomplete = function () {
-          open.result.close();
-          setTimeout(function () { throw new Error("saved pictures removed " + gone + " of " + all); }, 12000);
-        };
-      };
-    })();
-  </script>
   <script src="receiver-aurora.js?v=227"></script>
   <script src="receiver-core.js?v=227"></script>
   <script src="receiver-card-core.js?v=227"></script>
