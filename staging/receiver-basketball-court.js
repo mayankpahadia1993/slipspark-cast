@@ -73,10 +73,12 @@
   const own=(o,key)=>Object.prototype.hasOwnProperty.call(o,key);
   const named=(kind,id,fallback)=>own(looks[kind],id||"")?id:fallback;
 
+  // A sine good to a thousandth: the leather asks for five a dot, which took a Chromecast 25 ms a ball (a real Ultra, Dec 30 2026).
+  const waves=Float32Array.from({length:4096},(_,i)=>Math.sin((i+.5)*tau/4096)), wave=x=>waves[Math.floor(x*(4096/tau))&4095], quarter=tau/4;
   // Lit, pebbled leather. Project the grooves onto the sphere before rotating it for backspin.
   // Rows `from` to `to` of it, so that a big one can be painted a little at a time.
   function leather(canvas, phase, look=looks.ball.classic, from=0, to=canvas.width) {
-    const n = canvas.width, ctx = canvas.getContext("2d"), data = ctx.createImageData(n,to-from);
+    const n = canvas.width, ctx = canvas.getContext("2d"), data = ctx.createImageData(n,to-from), dots = data.data;
     const C = Math.cos(phase), S = Math.sin(phase);
     const {skin,panel,seam:groovy,wide=1,grain:rough=1,gloss=1,lit}=look, edge=.02*wide;
     for (let j=from; j<to; j++) for (let i=0; i<n; i++) {
@@ -85,15 +87,15 @@
       const z=Math.sqrt(z2), a=.92*x+.392*y, b=(.92*y-.392*x)*C+z*S, c=z*C-(.92*y-.392*x)*S;
       const u=.87*a+.493*c, v=.87*c-.493*a, bend=.68-.4*b*b;
       const groove=Math.min(Math.abs(u),Math.abs(b),Math.abs(Math.abs(u)-bend)*.88);
-      const r=((j-from)*n+i)*4, grain=Math.sin(196*u+Math.cos(90*v))*Math.cos(215*b+Math.sin(95*u));
-      const light=Math.max(0,.7*z-.56*y-.42*x), glint=light**19;
-      const k=.45+.65*light+rough*(.078*grain+.024*Math.sin(83*x+307*y+117*v));
-      const seam=groove<edge, rim=30*(1-z)**5, gleam=gloss*glint*54+rim+(!seam && groove<edge+.006?21:0);
+      const r=((j-from)*n+i)*4, grain=wave(196*u+wave(90*v+quarter))*wave(215*b+wave(95*u)+quarter);
+      const light=Math.max(0,.7*z-.56*y-.42*x), l2=light*light, l4=l2*l2, l8=l4*l4, glint=l8*l8*l2*light, e=1-z, e2=e*e;
+      const k=.45+.65*light+rough*(.078*grain+.024*wave(83*x+307*y+117*v));
+      const seam=groove<edge, rim=30*e2*e2*e, gleam=gloss*glint*54+rim+(!seam && groove<edge+.006?21:0);
       // The two-tone balls change colour at every seam, as a real one's panels do.
       const other=panel && (u>0)!==(b>0)!==(Math.abs(u)>bend);
       const color=seam ? groovy : other ? panel : skin, shade=seam&&lit ? Math.max(.92,k) : k;
-      for(let l=0;l<3;l++) data.data[r+l]=color[l]*shade+gleam;
-      data.data[r+3]=Math.min(255,z2*n*90);
+      dots[r]=color[0]*shade+gleam;dots[r+1]=color[1]*shade+gleam;dots[r+2]=color[2]*shade+gleam;
+      dots[r+3]=Math.min(255,z2*n*90);
     }
     ctx.putImageData(data,0,from);
     return canvas;
@@ -140,11 +142,12 @@
       }
       while(ahead.length && painted(ahead[0][0],ahead[0][1]))ahead.shift();
       if(timer || !ahead.length || typeof setTimeout!=="function")return;
+      // The first few and the large one straight away, then no more than one a picture.
       timer=setTimeout(()=>{
         timer=0;
         if(!holding)return;
         texture(...ahead.shift());prepare(skins);
-      },16);
+      },painted(skins[0],turns[7]) ? 40 : 16);
       timer?.unref?.();
     }
     function ball(x,y,r,spin,look="classic") {
@@ -185,7 +188,7 @@
     // every picture of a flight or a walk they halve a Chromecast's pace (12 a second, and 30 without them: a real Ultra,
     // Dec 30 2026). So a piece is drawn once and then moved, sized and slanted to where the view has taken it, and drawn again
     // when that no longer fits, one piece a picture.
-    const pieces=new Map();
+    const pieces=new Map(), room={stand:[704,640],glass:[256,256],rack:[384,384]};
     // The slant that best takes the points `a` to `b`, and by how much it misses the worst of them.
     function slant(a,b) {
       const n=a.length, mean=(p,k)=>p.reduce((t,v)=>t+v[k],0)/n, ax=mean(a,0), ay=mean(a,1), bx=mean(b,0), by=mean(b,1);
@@ -316,7 +319,7 @@
       function piece(name,of,at,wide,paint,{near=false,below=0}={}) {
         const one=pieces.get(name)||{};
         pieces.set(name,one);
-        Object.assign(one,{paint,now:at,wide,below,want:of+"|"+canvas.height});
+        Object.assign(one,{name,paint,now:at,wide,below,want:of+"|"+canvas.height});
         // Drawn for something else, or not drawn yet.
         const same=one.of===one.want;
         one.fit=!same ? null : at.every((p,i)=>p[0]===one.at[i][0]&&p[1]===one.at[i][1]) ? {m:[1,0,0,1,0,0],miss:0} : slant(one.at,at);
@@ -336,11 +339,16 @@
         one.cut=(x<-spare?1:0)|(X>w+spare?2:0)|(Y>h+spare?4:0);
         one.x=Math.floor(Math.max(x,-spare)*scale);one.y=Math.floor(Math.max(y,-spare)*scale);
         one.w=Math.max(1,Math.ceil(Math.min(X,w+spare)*scale)-one.x);one.h=Math.max(1,Math.ceil(Math.min(Y,h+spare)*scale)-one.y);
-        one.canvas=one.canvas||surface(1);
-        // Only ever larger: a new size is a new picture for the TV to make room for.
+        // Room for the largest it gets, at once: a new size is a new picture for the TV to make room for. Eight in half a second
+        // held the walk to the second rack at 16 pictures a second (a real Ultra, receiver 219, Dec 30 2026).
+        if(!one.canvas) {
+          one.canvas=surface(1);
+          const [wide,tall]=room[one.name]||room.rack;
+          one.canvas.width=Math.ceil(wide*canvas.height/720/64)*64;one.canvas.height=Math.ceil(tall*canvas.height/720/64)*64;
+        }
         for(const [side,n] of [["width",one.w],["height",one.h]])if(one.canvas[side]<n)one.canvas[side]=Math.ceil(n/64)*64;
         const was=g, pen=one.canvas.getContext("2d");
-        pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,one.canvas.width,one.canvas.height);
+        pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,one.w,one.h);
         begin(pen);pen.setTransform(scale,0,0,scale,-one.x,-one.y);one.paint();begin(was);
         Object.assign(one,{of:one.want,at:one.now,fit:{m:[1,0,0,1,0,0],miss:0},miss:0,old:false});
       }
