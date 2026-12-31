@@ -259,6 +259,7 @@
       ctx.globalAlpha = WARM_ALPHA;
       for (let n = 0; n < warmEach && warmQueue.length; n += 1) {
         const name = warmQueue.shift();
+        mark("warm " + name);
         try {
           if (name === "plate" || name === "tall") {
             const image = name === "tall" ? canvasTall : canvasPlate;
@@ -375,6 +376,25 @@
     // Composite once during preload. Serialise the temporary full-size masks
     // so a small receiver never has to decode the entire outfit at once.
     let printing = Promise.resolve();
+    // Dec 31 2026, bench switches only (the hello's `x`, off for every phone). An Ultra on 188 and 221 stopped answering
+    // between a match's outfit loading and its first court: 4 times of 4 with coloured sheets, which are canvases, and
+    // never with a plain outfit, whose sheets are images. `x.outfit: "image"` keeps a coloured sheet as an image too,
+    // which the TV may drop and decode again. `x.marks: 1` says each step of the start before it is taken.
+    let outfitImages = false, marks = false;
+    function mark(w) { if (marks) send({ t: "mark", w, at: Math.round(now()) }); }
+    function asImage(canvas) {
+      if (!outfitImages || !canvas.toBlob) return canvas;
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.95)).then((blob) => {
+        if (!blob) return canvas;
+        const url = URL.createObjectURL(blob);
+        return loadImage(url).then((image) => {
+          URL.revokeObjectURL(url);
+          if (!image || image.naturalWidth !== canvas.width) return canvas;
+          canvas.width = canvas.height = 0;
+          return image;
+        });
+      }).catch(() => canvas);
+    }
     // The packaged TV uses embedded data URLs for these images so file
     // origins can read their pixels. Keep at most one map alive at a time.
     async function printPixels(name) {
@@ -456,7 +476,9 @@
           entry.scale = compact.scale;
           if (image.removeAttribute) image.removeAttribute("src");
         }
-        return canvas;
+        const kept = await asImage(canvas);
+        mark("outfit " + entry.name + " " + (kept === canvas ? "canvas" : "image"));
+        return kept;
       }).catch(() => image);
       printing = work.then(() => {});
       return work;
@@ -750,6 +772,7 @@
         const waitsPlate = weak && !canvasPlateSettled;
         if (since < (s.wait ? 12000 : START.cap) && (loading > 0 || waitsTall || waitsPlate || (!ops && since < START.firstFrame))) return false;
         s.phase = "warm"; s.load = since;
+        mark("start");
         // What the first frame draws, always (the TV may have let its copies go since the setup warmed them), then the
         // sheets the setup's warm-up had not reached.
         const firstSheets = new Set(ops ? ops.filter((op) => op.kind === "p").map((op) => op.sheet) : []);
@@ -772,6 +795,7 @@
         // Receiver 106: a weak dongle's canvas stays, its photograph under the card until the match's first whole frame.
         if (!weak) canvas.style.visibility = "hidden";
         playout.forgetLateness();
+        mark("warmed");
         s.phase = "steady"; s.shown = since; s.last = null; s.steady = 0; shownAt = t;
         resetStats(t);
         still();
@@ -1356,6 +1380,8 @@
           // the small ones, and without either this TV's own choice (core.farSmall).
           farSmall = core.farSmall(message.x && typeof message.x === "object" ? message.x.far : null, weakDongle, linuxDongle);
           pinSheets = !!(message.x && typeof message.x === "object" && message.x.pin === 1);
+          outfitImages = !!(message.x && typeof message.x === "object" && message.x.outfit === "image");
+          marks = !!(message.x && typeof message.x === "object" && message.x.marks === 1);
           modes = core.modesAllowed(message.modes); modeRefused = false;
           helloSheets = Array.isArray(message.sheets) ? message.sheets : [];
           preloadWhenWanted(message.look, helloSheets);
