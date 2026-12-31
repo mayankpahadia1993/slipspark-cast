@@ -45,7 +45,16 @@
       case "p": return { k: "p", name: op[1] };
       case "g": return { k: "g", name: op[1] };
       case "s": return { k: "s", x: v[0] / 100, y: v[1] / 100, across: v[2] / 100, up: v[3] / 100, alpha: v[4] / 1000, of: "ball" };
-      case "f": return { k: "f", sheet: op[1], who: who(op[1]), frame: v[0], m: [v[1] / 10000, v[2] / 10000, v[3] / 10000, v[4] / 10000, v[5] / 100, v[6] / 100], alpha: v[7] / 1000 };
+      case "f": {
+        const figure = { k: "f", sheet: op[1], who: who(op[1]), frame: v[0], m: [v[1] / 10000, v[2] / 10000, v[3] / 10000, v[4] / 10000, v[5] / 100, v[6] / 100], alpha: v[7] / 1000 };
+        // Optional sleeve rotations in milliradians. Ignore malformed extensions and
+        // leave the original affine figure intact for older senders and other sheets.
+        if (op[1] === "PenaltyOwnKeeperReady" && v[0] === 0 && v.length === 10 &&
+            v.slice(8).every(n => Number.isInteger(n) && Math.abs(n) <= 3142)) {
+          figure.arms = [v[8] / 1000, v[9] / 1000];
+        }
+        return figure;
+      }
       case "t": return { k: "t", x0: v[0] / 100, y0: v[1] / 100, x1: v[2] / 100, y1: v[3] / 100, width: v[4] / 100, alpha: v[5] / 1000 };
       case "b": return { k: "b", x: v[0] / 100, y: v[1] / 100, r: v[2] / 100, roll: v[3] / 1000, axis: v[4] / 1000 };
       case "n": return { k: "n", name: op[1], x: v[0] / 100, y: v[1] / 100, w: v[2] / 100, h: v[3] / 100, alpha: v[4] / 1000 };
@@ -145,7 +154,11 @@
     const out = [];
     a.forEach((f, i) => {
       const g = pairs[i];
-      if (g) out.push(Object.assign({}, f, { m: f.m.map((v, j) => lerp(v, g.m[j], u)), alpha: lerp(f.alpha, g.alpha, u) }));
+      if (g) {
+        const figure = Object.assign({}, f, { m: f.m.map((v, j) => lerp(v, g.m[j], u)), alpha: lerp(f.alpha, g.alpha, u) });
+        if (f.arms || g.arms) figure.arms = (f.arms || [0, 0]).map((v, j) => lerp(v, g.arms ? g.arms[j] : 0, u));
+        out.push(figure);
+      }
       // Under the picture they share it stays whole, or the grass would show through the body.
       else out.push(moved(f, on, i < first ? f.alpha : f.alpha * (1 - u)));
     });
@@ -519,6 +532,34 @@
   // Paints a scene on a canvas `width` x `height`. `pictures`: {plate(name), posts(name), layer(name), sheet(name)} each a
   // picture {image, width, height} or null, {manifest, set} and {brushes}. What had no picture is returned, by name.
   // stadium(index, plate) returns a complete wide photograph or null. A null clock keeps the sky still.
+  // PenaltyOwnKeeperReady cell zero. The edges run through the gaps between
+  // the sleeves and shorts, in the same 418 x 470 cell units as the phones.
+  const sleeve = [0,144, 132,144, 165,177, 173,190, 170,222, 125,310, 0,310];
+  const torso = [0,0, 418,0, 418,144, 286,144, 269,190, 248,222, 293,310, 418,310, 418,470,
+                 0,470, 0,310, 125,310, 170,222, 149,190, 132,144, 0,144];
+  function liveKeeper(ctx, arms, draw) {
+    for (let part = -1; part <= 1; part++) {
+      ctx.save();
+      if (part) {
+        const pivot = part < 0 ? 163 : 255;
+        ctx.translate(pivot, 190);
+        ctx.rotate(arms[part < 0 ? 0 : 1]);
+        ctx.translate(-pivot, -190);
+      }
+      const mask = part ? sleeve : torso;
+      ctx.beginPath();
+      for (let i = 0; i < mask.length; i += 2) {
+        const x = part > 0 ? 418 - mask[i] : mask[i];
+        if (i === 0) ctx.moveTo(x, mask[i + 1]);
+        else ctx.lineTo(x, mask[i + 1]);
+      }
+      ctx.closePath();
+      ctx.clip();
+      draw();
+      ctx.restore();
+    }
+  }
+
   function paint(ctx, scene, width, height, pictures) {
     const missing = [], k = scene.camera.scale * width / STAGE.width, X = scene.camera.x * width / STAGE.width, Y = scene.camera.y * height / STAGE.height;
     const manifest = pictures.manifest || {}, set = pictures.set;
@@ -575,7 +616,11 @@
           ctx.globalAlpha = share(op.alpha);
           ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k + X, m[5] * k + Y);
           const original = () => ctx.drawImage(sheet.image, cut[0] * r, cut[1] * r, cut[2] * r, cut[3] * r, cut[4], cut[5], cut[6], cut[7]);
-          if ((op.look === undefined && !op.outfit) || !dressed(ctx, op, pictures, sheet, cut, r)) original();
+          const draw = () => {
+            if ((op.look === undefined && !op.outfit) || !dressed(ctx, op, pictures, sheet, cut, r)) original();
+          };
+          if (op.arms) liveKeeper(ctx, op.arms, draw);
+          else draw();
           break;
         }
         case "t":

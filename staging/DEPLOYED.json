@@ -1,12 +1,12 @@
 {
   "environment": "staging",
-  "commit": "8ba42d2173a3878f756994f9c6fd53fc4101ec15",
-  "subject": "Outfit test: Cricket's own single-pixel reads may land in the count, so only a full set of seven means the step ran (#377)",
-  "receiverTree": "af7b1ad7c62eb47fde92ae5400d452297bce9cb3",
-  "revision": 228,
-  "deployedAt": "2026-12-31T19:03:49Z",
+  "commit": "0d551bb71e709dc27f2cada3ba6ef6671c590bb3",
+  "subject": "Stage 229 on 228: follow each glove on live Soccer camera frames (#1716)",
+  "receiverTree": "323760b88a5287b9717b3d8181f1490f5688b6b9",
+  "revision": 229,
+  "deployedAt": "2026-12-31T19:18:03Z",
   "previous": {
-    "tree": "6393b3998bcac953d950da9a37c67eb769678a6e",
+    "tree": "af7b1ad7c62eb47fde92ae5400d452297bce9cb3",
     "changed": [
       "index.html",
       "receiver-penalties-core.js",
@@ -14,6 +14,14 @@
     ]
   },
   "earlier": [
+    {
+      "tree": "6393b3998bcac953d950da9a37c67eb769678a6e",
+      "changed": [
+        "index.html",
+        "receiver-penalties-core.js",
+        "receiver-pickleball.js"
+      ]
+    },
     {
       "tree": "bb471d332786d8b5ab4d7a8844babc2495a633f7",
       "changed": [
@@ -587,6 +595,7 @@
         "receiver-card-core.js",
         "receiver-core.js",
         "receiver-game.js",
+        "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
@@ -1273,6 +1282,7 @@
         "receiver-card-core.js",
         "receiver-core.js",
         "receiver-game.js",
+        "receiver-penalties-core.js",
         "receiver-penalties.js",
         "receiver-pickleball-core.js",
         "receiver-pickleball.js",
@@ -1388,14 +1398,6 @@
     },
     {
       "tree": "97515a0fe0fc1c11fdbcb1a36642d43de7658965",
-      "changed": [
-        "index.html",
-        "receiver-penalties-core.js",
-        "receiver-pickleball.js"
-      ]
-    },
-    {
-      "tree": "ed723034033c2c7890f71292809821214f41cc00",
       "changed": [
         "index.html",
         "receiver-penalties-core.js",
